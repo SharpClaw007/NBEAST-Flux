@@ -81,15 +81,16 @@ class CadImportDialog(QDialog):
 
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel(
-            "Import a STEP file and assign a material to each solid. The 3-D preview "
-            "colours each solid by its material, so you can see exactly what you're "
-            "assigning to which part."
+            "Import a STEP or STL file and assign a material to each solid. The 3-D "
+            "preview colours each solid by its material, so you can see exactly what "
+            "you're assigning to which part. (STL is already faceted, so it runs "
+            "as-is; STEP is meshed to the sizes below.)"
         ))
 
-        # STEP file picker — inspection + preview are automatic once a file is chosen.
+        # Geometry picker — inspection + preview are automatic once a file is chosen.
         picker = QHBoxLayout()
         self.step_edit = QLineEdit()
-        self.step_edit.setPlaceholderText("path to a .step / .stp file")
+        self.step_edit.setPlaceholderText("path to a .step / .stp / .stl file")
         self.step_edit.editingFinished.connect(self._inspect)
         picker.addWidget(self.step_edit, 1)
         browse = QPushButton("Browse…")
@@ -120,7 +121,7 @@ class CadImportDialog(QDialog):
         form.addRow("Particles/batch:", self.particles)
         left.addLayout(form)
 
-        self.status = QLabel("Pick a STEP file to preview it.")
+        self.status = QLabel("Pick a STEP or STL file to preview it.")
         make_selectable(self.status)
         self.status.setWordWrap(True)
         self.status.setStyleSheet("color: #555;")
@@ -130,7 +131,7 @@ class CadImportDialog(QDialog):
 
         # The preview is rendered OFF-SCREEN to an image rather than a live VTK widget:
         # a live Cocoa GL view segfaults on teardown under Rosetta when the dialog closes.
-        self.preview_label = QLabel("Pick a STEP file to see the colour-coded preview.")
+        self.preview_label = QLabel("Pick a STEP or STL file to see the colour-coded preview.")
         self.preview_label.setAlignment(Qt.AlignCenter)
         self.preview_label.setMinimumSize(440, 380)
         self.preview_label.setStyleSheet("background: white; color: #888; border: 1px solid #ddd;")
@@ -150,7 +151,9 @@ class CadImportDialog(QDialog):
 
     # ---- helpers ---------------------------------------------------------
     def _browse(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, "Select STEP file", "", "STEP (*.step *.stp)")
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Select geometry file", "",
+            "CAD geometry (*.step *.stp *.stl);;STEP (*.step *.stp);;STL mesh (*.stl)")
         if path:
             self.step_edit.setText(path)
             self._inspect()   # auto-inspect: go straight to material selection
@@ -218,11 +221,15 @@ class CadImportDialog(QDialog):
         if not path:
             return
         if not os.path.exists(path):
-            self.status.setText("That STEP file does not exist.")
+            self.status.setText("That geometry file does not exist.")
+            return
+        if not cad.is_supported_geometry(path):
+            self.status.setText("Unsupported file — pick a .step, .stp, or .stl file.")
             return
         if path == self._inspected_path and self.table.rowCount() > 0:
             return   # already inspected this file
-        self._set_busy(True, "Inspecting STEP file…")
+        kind = "STL" if cad.is_stl(path) else "STEP"
+        self._set_busy(True, f"Inspecting {kind} file…")
         self._start(lambda: cad.inspect_step(path), self._on_inspected)
 
     @Slot(object)
@@ -243,8 +250,17 @@ class CadImportDialog(QDialog):
             self.table.setCellWidget(i, 1, combo)
             self._recolor_row(i)
 
+        # STL is already faceted, so the mesh-size controls don't apply — disable them.
+        is_stl = cad.is_stl(self._inspected_path)
+        for widget in (self.max_mesh, self.min_mesh):
+            widget.setEnabled(not is_stl)
+            widget.setToolTip("STL keeps its own facets — no remeshing." if is_stl else "")
+
         note = f"{n_solids} solid(s) found — assign materials, then Generate & run."
-        if extent:
+        if is_stl:
+            note = (f"{n_solids} solid(s) from STL facets — assign materials, then "
+                    "Generate & run.")
+        elif extent:
             # Scale mesh sizes to the geometry so faceting is fine enough to stay
             # watertight (coarse meshing on small parts loses particles at run time).
             mx = min(max(extent / 10.0, self.max_mesh.minimum()), self.max_mesh.maximum())

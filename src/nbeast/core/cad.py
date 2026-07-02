@@ -223,31 +223,50 @@ def _run_json(python: pathlib.Path, script: pathlib.Path, payload: dict, timeout
     raise RuntimeError("no result from worker:\n" + proc.stdout[-2000:])
 
 
-def inspect_step(step_path) -> dict:
-    """Inspect a STEP file: ``{"n_solids": int, "extent": float|None}`` — the solid
+# Geometry formats the importer accepts. STEP is meshed from B-rep; STL is fed to
+# DAGMC directly (it is already the triangulated surface DAGMC needs).
+STEP_EXTENSIONS = (".step", ".stp")
+STL_EXTENSIONS = (".stl",)
+GEOMETRY_EXTENSIONS = STEP_EXTENSIONS + STL_EXTENSIONS
+
+
+def is_stl(path) -> bool:
+    return str(path).lower().endswith(STL_EXTENSIONS)
+
+
+def is_supported_geometry(path) -> bool:
+    return str(path).lower().endswith(GEOMETRY_EXTENSIONS)
+
+
+def inspect_step(geometry_path) -> dict:
+    """Inspect a STEP/STL file: ``{"n_solids": int, "extent": float|None}`` — the solid
     count (for per-volume material assignment) and the geometry's largest dimension
     (for scaling sensible default mesh sizes)."""
     if cad_python() is None:
         raise RuntimeError("CAD env not available")
-    return _run_json(cad_python(), _GEN, {"mode": "inspect", "step": str(step_path)})
+    return _run_json(cad_python(), _GEN, {"mode": "inspect", "path": str(geometry_path)})
 
 
-def tessellate(step_path, out_dir) -> list[str]:
-    """Export each solid of a STEP file to an STL for 3D preview. Returns the paths."""
+def tessellate(geometry_path, out_dir) -> list[str]:
+    """Export each solid of a STEP/STL file to an STL for 3D preview. Returns the paths."""
     if cad_python() is None:
         raise RuntimeError("CAD env not available")
     os.makedirs(out_dir, exist_ok=True)
-    payload = {"mode": "tessellate", "step": str(step_path), "out_dir": str(out_dir)}
+    payload = {"mode": "tessellate", "path": str(geometry_path), "out_dir": str(out_dir)}
     return _run_json(cad_python(), _GEN, payload)["stls"]
 
 
-def generate_h5m(step_path, material_tags, out_path,
+def generate_h5m(geometry_path, material_tags, out_path,
                  max_mesh_size: float = 10.0, min_mesh_size: float = 1.0) -> str:
-    """STEP -> DAGMC .h5m, one material tag per solid. Returns the .h5m path."""
+    """STEP/STL -> DAGMC .h5m, one material tag per solid. Returns the .h5m path.
+
+    STL skips meshing (its own facets are used); ``max_mesh_size`` / ``min_mesh_size``
+    apply only to STEP B-rep meshing.
+    """
     if cad_python() is None:
         raise RuntimeError("CAD env not available")
     payload = {
-        "mode": "generate", "step": str(step_path),
+        "mode": "generate", "path": str(geometry_path),
         "material_tags": list(material_tags), "out": str(out_path),
         "max_mesh_size": max_mesh_size, "min_mesh_size": min_mesh_size,
     }

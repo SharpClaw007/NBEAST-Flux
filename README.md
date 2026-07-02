@@ -39,8 +39,8 @@ It ships fully offline: the installer bundles Python, OpenMC, the GUI, and a cur
 cross-section library, so there's nothing to set up and no internet needed to run a simulation.
 
 It also runs **natively on Apple Silicon** — including an optional **CAD geometry** add-on that
-imports real STEP models and runs neutron transport on them, powered by a from-scratch native
-arm64 DAGMC/MOAB toolchain that doesn't exist anywhere upstream. See
+imports real **STEP** and **STL** models and runs neutron transport on them, powered by a
+from-scratch native arm64 DAGMC/MOAB toolchain that doesn't exist anywhere upstream. See
 [Native on Apple Silicon](#native-on-apple-silicon--the-novel-part).
 
 ## Features
@@ -55,9 +55,11 @@ arm64 DAGMC/MOAB toolchain that doesn't exist anywhere upstream. See
   and fast regions at a glance.
 - **Neutron tracks** — sampled particle paths in 3-D, **colored by energy** so you can watch
   neutrons born fast and slow down.
-- **CAD geometry** *(Apple-Silicon add-on)* — import a **STEP** model, assign a material to each
-  solid, mesh it to a watertight DAGMC volume, and run criticality on it — k-eff, spectrum, and a
-  spatial flux map, all native arm64. [More ↓](#cad-geometry--optional-apple-silicon-add-on)
+- **CAD geometry** *(Apple-Silicon add-on)* — import a **STEP** or **STL** model, assign a
+  material to each solid (curated presets *or* any downloaded library material), and run
+  criticality on it — k-eff, spectrum, and a spatial flux map, all native arm64. STEP is meshed
+  to a watertight DAGMC volume; STL is already faceted, so it runs as-is with exact geometry.
+  [More ↓](#cad-geometry--optional-apple-silicon-add-on)
 - **Publication-style flux renders** — a 3-D **volume render** of the scalar-flux field with a
   log color scale, graded opacity (transparent low flux → glowing core), and a translucent
   geometry overlay — the "science-paper" look, for templates and CAD alike.
