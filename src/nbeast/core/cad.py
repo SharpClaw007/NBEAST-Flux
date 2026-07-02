@@ -61,12 +61,59 @@ MATERIAL_PRESETS: dict[str, dict] = {
 }
 
 
-def material_specs(tags) -> list[dict]:
-    """Map a list of material-preset tags to unique run-ready material dicts."""
+# Library materials assigned to CAD solids carry this tag prefix, so a downloaded
+# material (e.g. "lib_uo2_gd") never collides with a curated preset of the same name.
+LIB_TAG_PREFIX = "lib_"
+
+
+def library_material_spec(key: str, cross_sections: str | None = None) -> dict:
+    """Build a run-ready material dict from a data-library material.
+
+    The library factories use ``add_element`` / thermal-scattering tables; we expand
+    them to explicit nuclides here (against the active cross sections, so only nuclides
+    the run library actually carries are emitted) and hand the subprocess a plain
+    nuclide + S(α,β) recipe it can rebuild without importing the material catalog.
+    """
+    import openmc
+
+    from nbeast.core import materials
+
+    saved = openmc.config.get("cross_sections")
+    try:
+        if cross_sections:
+            openmc.config["cross_sections"] = cross_sections
+        mat = materials.LIBRARY[key].build()
+        nuclides = [{"nuclide": n.name, "fraction": float(n.percent),
+                     "percent_type": n.percent_type} for n in mat.nuclides]
+        sab = [entry[0] for entry in getattr(mat, "_sab", [])]
+        return {
+            "name": f"{LIB_TAG_PREFIX}{key}",
+            "density": float(mat.density),
+            "density_units": mat.density_units,
+            "nuclides": nuclides,
+            "sab": sab,
+        }
+    finally:
+        if saved is not None:
+            openmc.config["cross_sections"] = saved
+        elif cross_sections:
+            openmc.config.pop("cross_sections", None)
+
+
+def material_specs(tags, cross_sections: str | None = None) -> list[dict]:
+    """Map a list of per-solid tags to unique run-ready material dicts.
+
+    A tag is either a curated preset key (see :data:`MATERIAL_PRESETS`) or a
+    ``lib_<key>`` reference to a data-library material.
+    """
     specs = []
     for tag in dict.fromkeys(tags):  # unique, order-preserving
-        preset = MATERIAL_PRESETS[tag]
-        specs.append({"name": tag, "density": preset["density"], "nuclides": preset["nuclides"]})
+        if tag.startswith(LIB_TAG_PREFIX):
+            specs.append(library_material_spec(tag[len(LIB_TAG_PREFIX):], cross_sections))
+        else:
+            preset = MATERIAL_PRESETS[tag]
+            specs.append({"name": tag, "density": preset["density"],
+                          "nuclides": preset["nuclides"]})
     return specs
 
 

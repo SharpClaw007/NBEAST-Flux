@@ -30,7 +30,14 @@ from PySide6.QtWidgets import (
 
 from .uikit import make_selectable
 
-from nbeast.core import cad
+from nbeast.core import cad, materials
+
+# A stable palette for downloaded library materials (presets carry their own colours);
+# assigned by sorted position so each material keeps the same colour across sessions.
+_LIB_PALETTE = (
+    "#e0533d", "#3d7de0", "#4caf50", "#b569c9", "#e0a53d", "#39b7c4",
+    "#d1477f", "#7a8b3d", "#6d6df0", "#c98a4b", "#5aa469", "#a05fb0",
+)
 
 
 class _Worker(QObject):
@@ -62,6 +69,15 @@ class CadImportDialog(QDialog):
         self._on_done_cb = None
         self._stls = None            # per-solid tessellated STLs, for the live preview
         self._inspected_path = None
+
+        # Data-library materials runnable with the active cross sections, in one place
+        # so the combos + colour/label resolvers all agree.
+        available = materials.available_names(cross_sections)
+        self._lib_materials = sorted(
+            (m for m in materials.LIBRARY.values() if m.is_available(available)),
+            key=lambda m: m.label)
+        self._lib_colors = {m.key: _LIB_PALETTE[i % len(_LIB_PALETTE)]
+                            for i, m in enumerate(self._lib_materials)}
 
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel(
@@ -142,8 +158,23 @@ class CadImportDialog(QDialog):
     def _material_combo(self) -> QComboBox:
         combo = QComboBox()
         for tag, preset in cad.MATERIAL_PRESETS.items():
-            combo.addItem(preset["label"], tag)
+            combo.addItem(f"★ {preset['label']}", tag)     # curated presets first
+        if self._lib_materials:
+            combo.insertSeparator(combo.count())
+            for m in self._lib_materials:                  # then the data-library
+                combo.addItem(m.label, f"{cad.LIB_TAG_PREFIX}{m.key}")
         return combo
+
+    def _tag_color(self, tag: str) -> str:
+        if tag and tag.startswith(cad.LIB_TAG_PREFIX):
+            return self._lib_colors.get(tag[len(cad.LIB_TAG_PREFIX):], "#b0b0b0")
+        return cad.MATERIAL_PRESETS.get(tag, {}).get("color", "#b0b0b0")
+
+    def _tag_label(self, tag: str) -> str:
+        if tag and tag.startswith(cad.LIB_TAG_PREFIX):
+            spec = materials.LIBRARY.get(tag[len(cad.LIB_TAG_PREFIX):])
+            return spec.label if spec else tag
+        return cad.MATERIAL_PRESETS.get(tag, {}).get("label", tag)
 
     def _set_busy(self, busy: bool, message: str) -> None:
         has_solids = self.table.rowCount() > 0
@@ -247,8 +278,8 @@ class CadImportDialog(QDialog):
 
     def _colors_labels(self) -> tuple[list, list]:
         tags = [self.table.cellWidget(i, 1).currentData() for i in range(self.table.rowCount())]
-        colors = [cad.MATERIAL_PRESETS[t]["color"] for t in tags]
-        labels = [cad.MATERIAL_PRESETS[t]["label"] for t in tags]
+        colors = [self._tag_color(t) for t in tags]
+        labels = [self._tag_label(t) for t in tags]
         return colors, labels
 
     def _render_preview(self) -> None:
@@ -304,7 +335,7 @@ class CadImportDialog(QDialog):
         item = self.table.item(row, 0)
         if combo is None or item is None:
             return
-        color = cad.MATERIAL_PRESETS.get(combo.currentData(), {}).get("color")
+        color = self._tag_color(combo.currentData())
         if color:
             item.setBackground(QColor(color))
 
@@ -323,7 +354,8 @@ class CadImportDialog(QDialog):
 
         def job():
             h5m = cad.generate_h5m(path, tags, out, max_mesh_size=max_m, min_mesh_size=min_m)
-            res = cad.run_model(h5m, cad.material_specs(tags), batches=batches,
+            specs = cad.material_specs(tags, cross_sections=xs)
+            res = cad.run_model(h5m, specs, batches=batches,
                                 particles=particles, cross_sections=xs)
             return {**res, "h5m": h5m, "step": path, "material_tags": tags}
 

@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QMainWindow,
     QMessageBox,
+    QPushButton,
     QSpinBox,
     QTableWidget,
     QTableWidgetItem,
@@ -45,6 +46,24 @@ from .viewport3d import FluxViewport
 
 _GROUPS = ("Materials", "Geometry")
 CAD_TEMPLATE = "Custom CAD (DAGMC)"   # a template entry that drives the CAD import flow
+
+
+# Prominent macOS-style Run (system green) / Stop (system red) toolbar buttons: filled,
+# rounded, white text, with hover/pressed/disabled states. Scoped to the button itself.
+def _action_button_qss(base: str, hover: str, pressed: str, disabled_bg: str) -> str:
+    return f"""
+        QPushButton {{
+            background-color: {base}; color: white; border: none;
+            border-radius: 6px; padding: 5px 14px; font-weight: 600; font-size: 13px;
+        }}
+        QPushButton:hover {{ background-color: {hover}; }}
+        QPushButton:pressed {{ background-color: {pressed}; }}
+        QPushButton:disabled {{ background-color: {disabled_bg}; color: rgba(255,255,255,0.85); }}
+    """
+
+
+_RUN_BUTTON_QSS = _action_button_qss("#34c759", "#2fb350", "#28a745", "#a7dfb5")
+_STOP_BUTTON_QSS = _action_button_qss("#ff3b30", "#e5342a", "#cc2e25", "#f2b3af")
 FIELD_TITLES = {
     "flux": "Scalar flux",
     "fission": "Fission rate",
@@ -255,6 +274,18 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(hint)
 
     # ---- construction -----------------------------------------------------
+    def _make_action_button(self, action, qss: str, text: str):
+        """A toolbar QPushButton that mirrors ``action`` (click, enabled, tooltip) —
+        so the styled green/red button and the ⌘-shortcut action stay in lockstep."""
+        button = QPushButton(text)
+        button.setStyleSheet(qss)
+        button.setCursor(Qt.PointingHandCursor)
+        button.setToolTip(action.toolTip())
+        button.setEnabled(action.isEnabled())
+        button.clicked.connect(action.trigger)
+        action.changed.connect(lambda: button.setEnabled(action.isEnabled()))
+        return button
+
     def _build_toolbar(self) -> None:
         tb = QToolBar("Main")
         tb.setObjectName("main_toolbar")   # required for saveState()
@@ -269,17 +300,26 @@ class MainWindow(QMainWindow):
         tb.addWidget(self.template_combo)
 
         tb.addSeparator()
+        # Run / Stop stay as QActions (they own the ⌘R / ⌘. shortcuts + enabled state),
+        # but the toolbar shows prominent green/red macOS-style buttons that mirror them.
         self.run_action = QAction("▶ Run", self)
         self.run_action.setShortcut("Ctrl+R")             # ⌘R on macOS
         self.run_action.setToolTip("Run the simulation (⌘R).")
         self.run_action.triggered.connect(self.start_run)
-        tb.addAction(self.run_action)
+        self.addAction(self.run_action)                   # window-level → shortcut still fires
         self.stop_action = QAction("■ Stop", self)
         self.stop_action.setEnabled(False)
         self.stop_action.setShortcut("Ctrl+.")            # ⌘. — the macOS cancel idiom
         self.stop_action.setToolTip("Stop the running simulation, keeping results so far (⌘.).")
         self.stop_action.triggered.connect(self.stop_run)
-        tb.addAction(self.stop_action)
+        self.addAction(self.stop_action)
+
+        self.run_button = self._make_action_button(
+            self.run_action, _RUN_BUTTON_QSS, " ▶  Run ")
+        self.stop_button = self._make_action_button(
+            self.stop_action, _STOP_BUTTON_QSS, " ■  Stop ")
+        tb.addWidget(self.run_button)
+        tb.addWidget(self.stop_button)
 
         tb.addSeparator()
         tb.addWidget(QLabel(" Units: "))

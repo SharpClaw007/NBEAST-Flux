@@ -22,6 +22,8 @@ def main() -> None:
         mat = openmc.Material(name=m["name"])
         for nuc in m["nuclides"]:
             mat.add_nuclide(nuc["nuclide"], nuc["fraction"], nuc.get("percent_type", "wo"))
+        for sab in m.get("sab", []):        # thermal scattering (e.g. c_H_in_H2O)
+            mat.add_s_alpha_beta(sab)
         mat.set_density(m.get("density_units", "g/cm3"), m["density"])
         mats.append(mat)
     materials = openmc.Materials(mats)
