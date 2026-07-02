@@ -40,6 +40,7 @@ class RunMetadata:
     seed: int | None = None
     temperature: float | None = None
     threads: str | None = None
+    engine: str | None = None       # e.g. "native-arm64" when a native OpenMC ran
     cross_sections: str | None = None
     data_library: str | None = None
 
@@ -66,7 +67,8 @@ class RunMetadata:
         else:
             lines.append("RNG seed: OpenMC default")
         if self.machine:
-            lines.append(f"host: {self.machine}")
+            engine = " · native arm64 OpenMC" if self.engine == "native-arm64" else ""
+            lines.append(f"host: {self.machine}{engine}")
         return lines
 
 
@@ -77,6 +79,7 @@ def capture(
     model: openmc.model.Model | None = None,
     cross_sections: str | None = None,
     threads: str | None = None,
+    engine: str | None = None,
     now: datetime | None = None,
 ) -> RunMetadata:
     """Snapshot the current environment + run settings into a RunMetadata record.
@@ -118,6 +121,7 @@ def capture(
         seed=seed,
         temperature=temperature,
         threads=threads,
+        engine=engine,
         cross_sections=cross_sections,
         data_library=_data_library_label(cross_sections),
     )

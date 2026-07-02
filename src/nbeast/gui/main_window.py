@@ -134,6 +134,7 @@ class MainWindow(QMainWindow):
         materials.refresh_auto_materials(self._cross_sections, self._starter_xml)
         self.last_result = None
         self.last_diagnostics = None
+        self._native_logged = False       # log the native-engine note once per session
 
         # Persistent project: run history + last-used model state survive restarts.
         self.project = Project.open_or_create(project_dir or default_project,
@@ -1108,6 +1109,10 @@ class MainWindow(QMainWindow):
             self._log(f"Done — k = {k_txt} ± {result.keff_std:.5f}")
         else:
             self._log(f"Done — fixed-source run ({len(result.batches)} batches)")
+        if getattr(result, "engine", None) == "native-arm64" and not self._native_logged:
+            self._native_logged = True
+            self._log("Runs are using native arm64 OpenMC (≈2× faster than the "
+                      "emulated x86 build).")
         # Surface how the requested temperature was treated (nearest-snapping + the
         # 294 K-pinned thermal kernel) so the approximation isn't silent.
         temperature = self._param_values.get(self._template, {}).get("temperature")
@@ -1852,6 +1857,7 @@ class MainWindow(QMainWindow):
             model=model,
             cross_sections=self._cross_sections,
             threads=os.environ.get("OMP_NUM_THREADS"),
+            engine=getattr(self.last_result, "engine", None),
         )
         export.export_deck(model, out_dir / "openmc_deck", metadata=meta)
 

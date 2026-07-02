@@ -18,6 +18,8 @@ from typing import Callable
 
 import openmc
 
+from nbeast.core import native
+
 
 @dataclass
 class BatchUpdate:
@@ -35,6 +37,7 @@ class RunResult:
     batches: list[BatchUpdate] = field(default_factory=list)
     cancelled: bool = False
     error: str | None = None
+    engine: str | None = None       # "native-arm64" when the run used a native OpenMC
 
 
 def _write_entropy_mesh(model: openmc.model.Model, run_dir: Path) -> None:
@@ -85,21 +88,35 @@ class Runner:
         _write_entropy_mesh(model, run_dir)
         _write_run_meta(model, run_dir)
 
-        env = dict(os.environ)
-        env["FI_PROVIDER"] = "tcp"
+        # Route to a native-arch OpenMC when this process is emulated (Rosetta), for a
+        # ~2x speedup. native_worker_python() is fail-closed: None => current behaviour.
+        native_py = native.native_worker_python()
+        emulated_fallback = [sys.executable, "-m", "nbeast.core.worker",
+                             str(run_dir), str(n_batches)]
+        if native_py:
+            env = native.clean_native_env()      # strip x86 DYLD/PYTHONPATH from the child
+            cmd = [native_py, native.worker_script(), str(run_dir), str(n_batches)]
+            engine = "native-arm64"
+        else:
+            env = dict(os.environ)
+            env["FI_PROVIDER"] = "tcp"
+            cmd = emulated_fallback
+            engine = None
         if self._cross_sections:
             env["OPENMC_CROSS_SECTIONS"] = self._cross_sections
 
-        self._proc = subprocess.Popen(
-            [sys.executable, "-m", "nbeast.core.worker", str(run_dir), str(n_batches)],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
-            text=True,
-            bufsize=1,
-            env=env,
-        )
+        try:
+            self._proc = self._spawn(cmd, env)
+        except (FileNotFoundError, OSError):
+            # Native interpreter vanished between probe and launch — fall back safely.
+            env = dict(os.environ)
+            env["FI_PROVIDER"] = "tcp"
+            if self._cross_sections:
+                env["OPENMC_CROSS_SECTIONS"] = self._cross_sections
+            self._proc = self._spawn(emulated_fallback, env)
+            engine = None
 
-        result = RunResult()
+        result = RunResult(engine=engine)
         assert self._proc.stderr is not None
         for line in self._proc.stderr:
             line = line.strip()
@@ -132,6 +149,16 @@ class Runner:
         self._proc.wait()
         self._proc = None
         return result
+
+    def _spawn(self, cmd: list[str], env: dict) -> subprocess.Popen:
+        return subprocess.Popen(
+            cmd,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            text=True,
+            bufsize=1,
+            env=env,
+        )
 
     def cancel(self) -> None:
         """Request a clean stop (SIGTERM). Safe to call from another thread."""
