@@ -59,7 +59,8 @@ jobs:
         env:
           OPENMC_CROSS_SECTIONS: ${{ github.workspace }}/data/cross_sections.xml
           QT_QPA_PLATFORM: offscreen
-        # Per-test timeout (signal method) fails + dumps the traceback of any test that
-        # hangs — e.g. the Runner blocking forever on a stalled OpenMC subprocess — so a
-        # single stuck test can't wedge the whole suite (and names the culprit).
-        run: pytest -v --timeout=300 --timeout-method=signal
+          PYTHONUNBUFFERED: "1"   # line-buffer output so the last-printed test IS the culprit
+        # thread-method timeout dumps ALL thread stacks (faulthandler) when a test hangs —
+        # works even for a C++/Qt or subprocess block that SIGALRM can't interrupt — and
+        # then aborts, so we get the exact hang location instead of a 30-minute wedge.
+        run: pytest -v --timeout=120 --timeout-method=thread
