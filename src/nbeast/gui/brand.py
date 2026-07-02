@@ -138,9 +138,12 @@ def version() -> str:
 
 def banner_pixmap(width: int = 1200, height: int = 300) -> QPixmap:
     """The README/welcome banner: mark + wordmark + subtitle on navy."""
+    from PySide6.QtGui import QFontMetricsF
+
     pixmap = QPixmap(width, height)
     painter = QPainter(pixmap)
     painter.setRenderHint(QPainter.Antialiasing)
+    painter.setRenderHint(QPainter.TextAntialiasing)
     grad = QLinearGradient(0, 0, width, 0)
     grad.setColorAt(0.0, QColor(NAVY_DEEP))
     grad.setColorAt(1.0, QColor(NAVY))
@@ -148,24 +151,32 @@ def banner_pixmap(width: int = 1200, height: int = 300) -> QPixmap:
 
     mark = int(height * 0.62)
     margin = int(height * 0.19)
-    paint_logo_at = QPixmap(logo_pixmap(mark))
-    painter.drawPixmap(margin, (height - mark) // 2, paint_logo_at)
+    painter.drawPixmap(margin, (height - mark) // 2, logo_pixmap(mark))
 
-    x = margin + mark + int(height * 0.14)
+    x = margin + mark + int(height * 0.13)
     name_font = QFont()
     name_font.setBold(True)
-    name_font.setPointSizeF(height * 0.30)
+    name_font.setPointSizeF(height * 0.28)
     name_font.setLetterSpacing(QFont.PercentageSpacing, 104)
+    sub_font = QFont()
+    sub_font.setPointSizeF(height * 0.088)
+
+    # Center the (wordmark + subtitle) block by its *visible* cap heights — not the font
+    # bounding box, whose ascent/descent padding is what pushed the block off centre.
+    fm_name, fm_sub = QFontMetricsF(name_font), QFontMetricsF(sub_font)
+    gap = height * 0.07
+    block = fm_name.capHeight() + gap + fm_sub.capHeight()
+    top = (height - block) / 2
+
     painter.setFont(name_font)
     painter.setPen(QColor("#eef6ff"))
-    painter.drawText(QRectF(x, height * 0.16, width - x, height * 0.44),
-                     Qt.AlignVCenter | Qt.AlignLeft, "NBEAST")
-    sub_font = QFont()
-    sub_font.setPointSizeF(height * 0.093)
+    name_baseline = top + fm_name.capHeight()
+    painter.drawText(QPointF(x, name_baseline), "NBEAST")
+
     painter.setFont(sub_font)
     painter.setPen(QColor(CYAN))
-    painter.drawText(QRectF(x + height * 0.02, height * 0.58, width - x, height * 0.3),
-                     Qt.AlignTop | Qt.AlignLeft, SUBTITLE)
+    sub_baseline = name_baseline + gap + fm_sub.capHeight()
+    painter.drawText(QPointF(x + height * 0.015, sub_baseline), SUBTITLE)
     painter.end()
     return pixmap
 

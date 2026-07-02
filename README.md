@@ -20,7 +20,7 @@ students, deep enough for experts. *(NBEAST is not an acronym.)*
 
 <br />
 
-<img src="docs/screenshots/app-spectrum.png" alt="NBEAST main window: model tree with editable parameters, result tabs, the flux energy spectrum, and the results panel" width="100%" />
+<img src="docs/screenshots/shell.png" alt="NBEAST main window: a COMSOL-style Model Builder tree, a settings pane with editable geometry, the live geometry preview, and a messages strip" width="100%" />
 
 </div>
 
@@ -29,21 +29,57 @@ students, deep enough for experts. *(NBEAST is not an acronym.)*
 ## Overview
 
 Neutron-transport Monte Carlo is powerful but usually means hand-writing input decks and
-running a CLI. NBEAST puts a real desktop GUI on top of OpenMC: pick a template, edit its
-parameters in a tree, press **Run**, and see k-effective converge in real time. Results —
-spatial flux and fission maps, the energy spectrum, and energy-colored neutron tracks — show
-up in tabbed viewports, and a one-click export produces a report plus the exact, reproducible
-OpenMC input deck.
+running a CLI. NBEAST puts a real desktop GUI on top of OpenMC, built like commercial
+scientific software (COMSOL/ANSYS): a **Model Builder tree** (Model → Studies → Results) on
+the left, a **settings pane** that follows your selection, and a central viewport. Pick a
+template, edit its parameters, watch the **geometry preview redraw live**, press **Run**, and
+see k-effective converge in real time. Results — spatial flux and fission maps, the energy
+spectrum, and energy-colored neutron tracks — show up in tabbed viewports, and the Report
+Center produces a report plus the exact, reproducible OpenMC input deck.
+
+Analyses aren't one-shot dialogs: they're **persistent Studies** saved with the project, so a
+parameter sweep or criticality search survives close/reopen with its results. Edits are
+**undoable**, a status badge always tells you whether the on-screen results match the current
+configuration, and every error message is selectable and copyable.
 
 It ships fully offline: the installer bundles Python, OpenMC, the GUI, and a curated
 cross-section library, so there's nothing to set up and no internet needed to run a simulation.
 
-It also runs **natively on Apple Silicon** — including an optional **CAD geometry** add-on that
-imports real **STEP** and **STL** models and runs neutron transport on them, powered by a
-from-scratch native arm64 DAGMC/MOAB toolchain that doesn't exist anywhere upstream. See
+It also runs **natively on Apple Silicon** — transport is dispatched to a native arm64 OpenMC
+(≈2× faster than the emulated build), and an optional **CAD geometry** add-on imports real
+**STEP** and **STL** models and runs neutron transport on them, powered by a from-scratch
+native arm64 DAGMC/MOAB toolchain that doesn't exist anywhere upstream. See
 [Native on Apple Silicon](#native-on-apple-silicon--the-novel-part).
 
 ## Features
+
+**Workspace & workflow**
+
+- **Model Builder shell** — one COMSOL-style tree (Model → Studies → Results) drives everything;
+  select a node and its editor opens in the settings pane, with a central viewport and a
+  collapsible **Messages** strip (live run log + progress). Native macOS menus and shortcuts
+  (⌘R run, ⌘. stop, ⌘Z/⇧⌘Z undo/redo, ⌘S save, ⌘1–4 viewports).
+- **Live geometry preview** — the model is drawn (material-colored slices with a legend, plus
+  honest reflective/∞ boundary notes) **before any run**, and redraws as you edit parameters or
+  swap materials — no run needed to see what you built.
+- **Result freshness at a glance** — a status badge next to Run always shows whether the
+  displayed results match the current model: *Not simulated · Simulating… · Results current ·
+  Config changed — re-run · Viewing saved run*. Changing the template or geometry clears the stale
+  visuals + console automatically, so results on screen are always honestly tied to their config.
+- **Persistent Studies** — analyses (k-effective, sweep, criticality search, moderation curve,
+  poisoning, multigroup, depletion) are saved **Study objects** in the project, not one-shot
+  dialogs: add/rename/duplicate/delete them in the tree, and their configs + last results survive
+  close/reopen.
+- **Undo / redo everywhere** — every parameter and material edit is undoable (spin-drags coalesce
+  to a single step); undo restores "Results current" if you land back on the run's config.
+- **Welcome screen** — launch into recent projects, a template gallery with live geometry
+  thumbnails, and one-click examples (opt-out toggle).
+- **Report Center** — pick sections (model, studies, diagnostics, provenance, validation) and
+  generate a self-contained HTML report plus the reproducible OpenMC deck + PDF.
+- **Copyable everything** — error messages, run logs, and status text are all selectable and
+  copyable (⌘C / right-click), so a stack trace is never trapped on screen.
+
+**Modeling & physics**
 
 - **Templated geometry** — pin cell, N×N fuel assembly, and bare sphere (Godiva), each
   defined by a handful of editable parameters with live values in the model tree.
@@ -93,8 +129,9 @@ from-scratch native arm64 DAGMC/MOAB toolchain that doesn't exist anywhere upstr
   infinite-medium solve of the exported constants reproduces the Monte Carlo k∞ to ~1%.
 - **Depletion / burnup** *(optional add-on)* — track **k-effective vs burnup** as fuel depletes;
   needs a downloadable depletion chain + library (guided setup), so it stays out of the core bundle.
-- **Simple ↔ Advanced** — Simple mode picks run quality for you; Advanced exposes batches and
-  particles. **Validated examples** (Godiva ≈ 1.0, pin cell, assembly) are one click away.
+- **Run quality presets** — pick **Quick / Standard / High** to set batches and particles for you,
+  or edit them (plus the RNG seed) directly in the Settings group. **Validated examples** (Godiva ≈
+  1.0, pin cell, assembly) are one click away from the Examples menu or the welcome screen.
 - **Fully offline** — bundled cross-section data; no Python, conda, or network required.
 
 ## Validation
@@ -111,38 +148,39 @@ shielding, and few-group constants all come out physically correct. See
 <table>
   <tr>
     <td width="50%">
-      <img src="docs/screenshots/app-convergence.png" alt="Live k-effective convergence plot" /><br />
-      <sub><b>Live convergence</b> — k-effective per batch, settling to a steady value.</sub>
+      <img src="docs/screenshots/welcome.png" alt="Welcome screen with recent projects, a template gallery, and examples" /><br />
+      <sub><b>Welcome screen</b> — recent projects, a template gallery with live thumbnails, examples.</sub>
     </td>
     <td width="50%">
-      <img src="docs/screenshots/app-params.png" alt="Editable model tree and properties panel" /><br />
-      <sub><b>Editable model</b> — select a group in the tree, edit parameters in Properties.</sub>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%">
-      <img src="docs/screenshots/fission-pincell.png" alt="Pin-cell fission-rate map" /><br />
-      <sub><b>Fission map (pin cell)</b> — fission confined to the fuel pellet, with the rim peak.</sub>
-    </td>
-    <td width="50%">
-      <img src="docs/screenshots/fission-assembly.png" alt="7x7 assembly fission-rate map" /><br />
-      <sub><b>Fission map (7×7 assembly)</b> — the mesh resolves every pin.</sub>
+      <img src="docs/screenshots/studies.png" alt="A persistent parameter-sweep study selected in the Model Builder tree with its config pane" /><br />
+      <sub><b>Persistent Studies</b> — a saved sweep study with its config pane, ready to run or reload.</sub>
     </td>
   </tr>
   <tr>
     <td width="50%">
-      <img src="docs/screenshots/neutron-tracks.png" alt="Neutron tracks colored by energy" /><br />
-      <sub><b>Neutron tracks</b> — sampled paths radiating from the source, colored by energy.</sub>
+      <img src="docs/screenshots/convergence.png" alt="Live k-effective convergence and Shannon entropy plots" /><br />
+      <sub><b>Live convergence</b> — k-effective per batch plus fission-source entropy, settling in.</sub>
     </td>
     <td width="50%">
-      <img src="docs/screenshots/report.png" alt="Exported one-page run report" /><br />
-      <sub><b>Report export</b> — k-eff, parameters, convergence, spectrum, and flux on one page.</sub>
+      <img src="docs/screenshots/spectrum.png" alt="Neutron flux energy spectrum per unit lethargy" /><br />
+      <sub><b>Energy spectrum</b> — flux per lethargy vs energy: thermal, slowing-down, fast regions.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <img src="docs/screenshots/cad-stl.png" alt="CAD import dialog assigning materials to STL solids with a watertightness warning" /><br />
+      <sub><b>CAD / STL import</b> — per-solid materials (presets or library), with a watertightness check + one-click repair.</sub>
+    </td>
+    <td width="50%">
+      <img src="docs/screenshots/data-library.png" alt="Data Library window with a searchable material catalog and periodic table" /><br />
+      <sub><b>Data Library</b> — searchable materials + a full periodic table, with per-item downloads.</sub>
     </td>
   </tr>
 </table>
 
 > Screenshots use the built-in benchmark models (Godiva, a PWR pin cell, a 7×7 assembly)
-> with ENDF/B-VIII.0 cross-section data.
+> with ENDF/B-VIII.0 cross-section data. See [`renders/`](renders/) for publication-style
+> 3-D flux volume renders.
 
 ## Native on Apple Silicon — the novel part
 
@@ -166,16 +204,32 @@ performance + efficiency cores via OpenMP by default. The recipes live under
 [`packaging/moab-arm64/`](packaging/moab-arm64/), [`packaging/dagmc-arm64/`](packaging/dagmc-arm64/),
 and [`packaging/openmc-arm64/`](packaging/openmc-arm64/).
 
+**Native transport, even from the emulated app.** The app bundle is x86_64 (some GUI
+dependencies still lack arm64 wheels), which means running its OpenMC under Rosetta — about **2×
+slower** than native (benchmarked: a Godiva run at 2.0 s vs 1.0 s, identical k). So when NBEAST
+detects it is emulated, it **transparently dispatches each simulation to the native arm64 OpenMC**
+(the one built above) — ~2× faster runs, no configuration. It's fail-closed: the transport worker
+is launched by file path with a hardened, arch-clean environment (no x86 `DYLD`/`PYTHONPATH`
+leakage), guarded by a capability probe, and falls back to the in-app build if anything is off
+(`NBEAST_DISABLE_NATIVE=1` forces it off). The model in / statepoint out crosses the boundary
+byte-identically, and reports record which build actually ran.
+
 ## CAD geometry — optional Apple-Silicon add-on
 
 Beyond the built-in templates, NBEAST can import a real CAD model and run neutron transport on it
 directly:
 
-- **STEP import** — load a `.step`/`.stp` assembly; NBEAST counts the solids and lets you assign a
-  material to each from a preset library (HEU, UO₂, water, zircaloy).
-- **Automatic meshing** — [`cad_to_dagmc`](https://github.com/fusion-energy/cad_to_dagmc)
-  (CadQuery + gmsh) tessellates the solids and writes a watertight **DAGMC `.h5m`**; OpenMC runs
-  it through the native DAGMC build.
+- **STEP _and_ STL import** — load a `.step`/`.stp` assembly or a `.stl` mesh; NBEAST finds the
+  solids (STEP solids, or an STL's connected components) and lets you assign a material to each.
+- **Any material, not just presets** — assign each solid a curated preset (HEU, UO₂, water,
+  zircaloy) **or any material you've downloaded** in the Data Library (steels, absorbers, graphite,
+  …), expanded to explicit nuclides + S(α,β) against your active cross sections.
+- **STEP meshing / direct STL** — [`cad_to_dagmc`](https://github.com/fusion-energy/cad_to_dagmc)
+  (CadQuery + gmsh) tessellates STEP solids into a watertight **DAGMC `.h5m`**; STL is *already*
+  faceted, so its exact triangles go straight to DAGMC with no remeshing.
+- **Watertightness check + repair** — a leaky mesh leaks neutrons in DAGMC (wrong answer), so NBEAST
+  flags non-watertight STL and offers **one-click repair** (weld vertices, fill holes, fix normals),
+  then re-checks and reports the honest result.
 - **3-D preview** — render the imported solids colored by material before you commit to a run.
 - **Results** — k-effective, the flux **energy spectrum**, a **spatial flux map**, and a
   publication-style **3-D flux volume render** with the geometry overlaid.
