@@ -115,9 +115,12 @@ def test_material_swap_and_needs_data_run_guard(qapp, tmp_path):
     win.close()
 
 
-def test_cad_template_guards(qapp, tmp_path):
+def test_cad_template_guards(qapp, tmp_path, monkeypatch):
     from nbeast.gui.main_window import CAD_TEMPLATE
 
+    # The CAD template only activates when the (env-dependent) DAGMC toolchain is
+    # present; force it so this test validates the guards on any machine/CI runner.
+    monkeypatch.setattr("nbeast.core.cad.is_available", lambda: True)
     win = _win(tmp_path)
     win.set_template(CAD_TEMPLATE)
     assert win._is_cad and win.spec is None
