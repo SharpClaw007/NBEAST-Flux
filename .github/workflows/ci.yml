@@ -9,6 +9,9 @@ jobs:
   test:
     name: tests (linux-64, native OpenMC)
     runs-on: ubuntu-latest
+    # Backstop: a hung test (e.g. an OpenMC subprocess that never returns) must fail the
+    # run in minutes, not sit "in progress" for GitHub's 6-hour default.
+    timeout-minutes: 30
     defaults:
       run:
         shell: bash -el {0}
@@ -37,7 +40,7 @@ jobs:
             pip
 
       - name: Install package + data downloader
-        run: pip install -e . openmc_data_downloader==0.6.1
+        run: pip install -e . openmc_data_downloader==0.6.1 pytest-timeout
 
       # Cache the curated data so most runs skip the (flaky) per-nuclide downloads.
       - name: Cache cross-section data
@@ -53,4 +56,7 @@ jobs:
         env:
           OPENMC_CROSS_SECTIONS: ${{ github.workspace }}/data/cross_sections.xml
           QT_QPA_PLATFORM: offscreen
-        run: pytest -v
+        # Per-test timeout (signal method) fails + dumps the traceback of any test that
+        # hangs — e.g. the Runner blocking forever on a stalled OpenMC subprocess — so a
+        # single stuck test can't wedge the whole suite (and names the culprit).
+        run: pytest -v --timeout=300 --timeout-method=signal
