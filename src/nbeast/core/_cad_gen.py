@@ -20,14 +20,56 @@ def _is_stl(path) -> bool:
     return str(path).lower().endswith(".stl")
 
 
-def _stl_solids(path):
-    """The STL's connected-component solids, in a stable order (sorted by centroid so
-    inspect / tessellate / generate all agree on which solid is which)."""
+def _load_mesh(path):
     import trimesh
 
-    mesh = trimesh.load(path, force="mesh")          # concatenate any multi-body STL
-    parts = list(mesh.split(only_watertight=False)) or [mesh]
+    return trimesh.load(path, force="mesh")          # concatenate any multi-body STL
+
+
+def _whole_watertight(path) -> bool:
+    """Watertightness of the file as a whole — the reliable signal (a per-submesh check
+    from ``split`` misreports, and ``split`` also silently fills holes)."""
+    return bool(_load_mesh(path).is_watertight)
+
+
+def _stl_solids(path):
+    """The STL's connected-component solids, PRESERVING the file's own triangles (no
+    silent hole-filling), in a stable centroid order so inspect / tessellate / generate
+    all agree on which solid is which."""
+    import numpy as np
+    import trimesh
+
+    whole = _load_mesh(path)
+    if len(whole.faces) <= 1:
+        parts = [whole]
+    else:
+        labels = trimesh.graph.connected_component_labels(
+            whole.face_adjacency, node_count=len(whole.faces))
+        parts = [whole.submesh([np.where(labels == lbl)[0]], append=True, repair=False)
+                 for lbl in sorted(set(labels))]
     return sorted(parts, key=lambda p: tuple(round(c, 6) for c in p.centroid))
+
+
+def _repair_mesh(mesh):
+    """Best-effort watertight repair: weld coincident vertices, drop duplicate/degenerate
+    faces, fill holes, make normals consistent + outward. Each step is defensive so one
+    failure doesn't abort the rest."""
+    import trimesh
+
+    m = mesh.copy()
+    for op in (
+        m.merge_vertices,                                    # STL splits shared edges
+        lambda: m.update_faces(m.unique_faces()),
+        lambda: m.update_faces(m.nondegenerate_faces()),
+        m.remove_unreferenced_vertices,
+        lambda: trimesh.repair.fill_holes(m),
+        lambda: trimesh.repair.fix_normals(m),
+    ):
+        try:
+            op()
+        except Exception:  # noqa: BLE001 — repair is best-effort; keep going
+            pass
+    return m
 
 
 def main() -> None:
@@ -42,7 +84,9 @@ def main() -> None:
             parts = _stl_solids(path)
             allv = np.vstack([p.vertices for p in parts]) if parts else np.zeros((0, 3))
             extent = float((allv.max(0) - allv.min(0)).max()) if len(allv) else None
-            print("RESULT:" + json.dumps({"n_solids": len(parts), "extent": extent}))
+            print("RESULT:" + json.dumps({
+                "n_solids": len(parts), "extent": extent,
+                "watertight": _whole_watertight(path)}))
             return
         import cadquery as cq
 
@@ -100,6 +144,14 @@ def main() -> None:
                 min_mesh_size=job["min_mesh_size"],
             )
         print("RESULT:" + json.dumps({"h5m": job["out"]}))
+
+    elif mode == "repair":
+        # Repair the whole mesh (preserving the real geometry, holes and all), then
+        # report the honest post-repair watertightness by reloading the output.
+        fixed = _repair_mesh(_load_mesh(path))
+        fixed.export(job["out"])
+        print("RESULT:" + json.dumps({
+            "path": job["out"], "watertight": _whole_watertight(job["out"])}))
 
     else:
         raise SystemExit(f"unknown mode: {mode}")

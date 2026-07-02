@@ -69,6 +69,7 @@ class CadImportDialog(QDialog):
         self._on_done_cb = None
         self._stls = None            # per-solid tessellated STLs, for the live preview
         self._inspected_path = None
+        self._watertight = []        # per-solid watertightness from the last inspect
 
         # Data-library materials runnable with the active cross sections, in one place
         # so the combos + colour/label resolvers all agree.
@@ -127,6 +128,14 @@ class CadImportDialog(QDialog):
         self.status.setStyleSheet("color: #555;")
         left.addWidget(self.status)
 
+        # Non-watertight STL warning (hidden until an inspect finds a leaky solid).
+        self.mesh_warning = QLabel("")
+        make_selectable(self.mesh_warning)
+        self.mesh_warning.setWordWrap(True)
+        self.mesh_warning.setStyleSheet("color: #a15c00;")   # amber caution
+        self.mesh_warning.hide()
+        left.addWidget(self.mesh_warning)
+
         split.addLayout(left, 2)
 
         # The preview is rendered OFF-SCREEN to an image rather than a live VTK widget:
@@ -140,6 +149,12 @@ class CadImportDialog(QDialog):
 
         buttons = QHBoxLayout()
         buttons.addStretch(1)
+        self.repair_btn = QPushButton("Repair mesh")
+        self.repair_btn.setToolTip("Weld coincident vertices, fill holes, and fix normals "
+                                   "to make non-watertight STL solids watertight.")
+        self.repair_btn.clicked.connect(self._repair)
+        self.repair_btn.hide()
+        buttons.addWidget(self.repair_btn)
         self.run_btn = QPushButton("Generate && run")
         self.run_btn.setEnabled(False)
         self.run_btn.clicked.connect(self._run)
@@ -183,6 +198,8 @@ class CadImportDialog(QDialog):
         has_solids = self.table.rowCount() > 0
         self.inspect_btn.setEnabled(not busy)
         self.run_btn.setEnabled(not busy and has_solids)
+        if self.repair_btn.isVisible():
+            self.repair_btn.setEnabled(not busy)
         self.status.setText(message)
 
     def _start(self, fn, on_done) -> None:
@@ -256,6 +273,21 @@ class CadImportDialog(QDialog):
             widget.setEnabled(not is_stl)
             widget.setToolTip("STL keeps its own facets — no remeshing." if is_stl else "")
 
+        # Warn about (and offer to repair) a non-watertight STL — DAGMC leaks neutrons
+        # through gaps, so a leaky mesh gives a physically wrong answer.
+        self._watertight = info.get("watertight") if isinstance(info, dict) else None
+        if is_stl and self._watertight is False:
+            self.mesh_warning.setText(
+                "⚠ This mesh is not watertight — DAGMC can leak neutrons through the gaps, "
+                "giving a wrong result. Click “Repair mesh” to weld vertices, fill holes, "
+                "and fix normals.")
+            self.mesh_warning.show()
+            self.repair_btn.show()
+            self.repair_btn.setEnabled(True)
+        else:
+            self.mesh_warning.hide()
+            self.repair_btn.hide()
+
         note = f"{n_solids} solid(s) found — assign materials, then Generate & run."
         if is_stl:
             note = (f"{n_solids} solid(s) from STL facets — assign materials, then "
@@ -270,6 +302,31 @@ class CadImportDialog(QDialog):
             note = f"{n_solids} solid(s), size ≈ {extent:g} — mesh sized to fit."
         self._set_busy(False, note)   # solids present → enable Generate & run
         self._start_tessellate()      # then auto-build the colour-coded 3-D preview
+
+    # ---- mesh repair -----------------------------------------------------
+    def _repair(self) -> None:
+        if self._thread is not None:
+            return
+        path = self.step_edit.text().strip()
+        if not path or not cad.is_stl(path):
+            return
+        out = os.path.join(tempfile.mkdtemp(prefix="nbeast_cad_fix_"), "repaired.stl")
+        self._set_busy(True, "Repairing mesh…")
+        self._start(lambda: cad.repair_stl(path, out), self._on_repaired)
+
+    @Slot(object)
+    def _on_repaired(self, result) -> None:
+        self._teardown()
+        new_path = result["path"] if isinstance(result, dict) else str(result)
+        still_leaky = isinstance(result, dict) and result.get("watertight") is False
+        # Point at the repaired file and re-inspect (which refreshes the warning).
+        self._inspected_path = None
+        self.step_edit.setText(new_path)
+        self._inspect()
+        if still_leaky:
+            self.status.setText(
+                "Repaired — but the mesh is still not watertight. It may need manual "
+                "cleanup in a CAD/mesh tool.")
 
     # ---- live colour-coded 3D preview ------------------------------------
     def _start_tessellate(self) -> None:

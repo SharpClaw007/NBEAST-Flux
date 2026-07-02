@@ -99,3 +99,59 @@ def test_browse_filter_includes_stl(qapp, monkeypatch):
     dialog._browse()
     assert "*.stl" in captured["filter"] and "*.step" in captured["filter"]
     dialog.close()
+
+
+# ---- watertightness warning + repair ---------------------------------------
+def test_leaky_stl_shows_warning_and_repair(qapp, tmp_path):
+    from nbeast.gui.cad_import import CadImportDialog
+
+    dialog = CadImportDialog(cross_sections=None)
+    assert dialog.repair_btn.isHidden() and dialog.mesh_warning.isHidden()
+    dialog.step_edit.setText(str(tmp_path / "leaky.stl"))
+    dialog._on_inspected({"n_solids": 1, "extent": 3.0, "watertight": False})
+    assert not dialog.mesh_warning.isHidden() and "not watertight" in dialog.mesh_warning.text()
+    assert not dialog.repair_btn.isHidden() and dialog.repair_btn.isEnabled()
+    assert dialog.run_btn.isEnabled()          # still runnable (user's choice, just warned)
+    dialog.close()
+
+
+def test_watertight_stl_has_no_warning(qapp, tmp_path):
+    from nbeast.gui.cad_import import CadImportDialog
+
+    dialog = CadImportDialog(cross_sections=None)
+    dialog.step_edit.setText(str(tmp_path / "good.stl"))
+    dialog._on_inspected({"n_solids": 2, "extent": 5.0, "watertight": True})
+    assert dialog.mesh_warning.isHidden() and dialog.repair_btn.isHidden()
+    dialog.close()
+
+
+def test_step_never_shows_watertight_warning(qapp, tmp_path):
+    from nbeast.gui.cad_import import CadImportDialog
+
+    dialog = CadImportDialog(cross_sections=None)
+    dialog.step_edit.setText(str(tmp_path / "model.step"))
+    dialog._on_inspected({"n_solids": 1, "extent": 20.0})   # STEP inspect has no watertight key
+    assert dialog.mesh_warning.isHidden() and dialog.repair_btn.isHidden()
+    dialog.close()
+
+
+def test_on_repaired_swaps_path_and_reinspects(qapp, tmp_path, monkeypatch):
+    from nbeast.gui.cad_import import CadImportDialog
+
+    dialog = CadImportDialog(cross_sections=None)
+    reinspected = {}
+    monkeypatch.setattr(dialog, "_inspect", lambda: reinspected.setdefault("n", 0))
+    dialog._on_repaired({"path": str(tmp_path / "fixed.stl"), "watertight": True})
+    assert dialog.step_edit.text().endswith("fixed.stl")
+    assert "n" in reinspected                    # re-inspection was triggered
+    dialog.close()
+
+
+def test_on_repaired_reports_still_leaky(qapp, tmp_path, monkeypatch):
+    from nbeast.gui.cad_import import CadImportDialog
+
+    dialog = CadImportDialog(cross_sections=None)
+    monkeypatch.setattr(dialog, "_inspect", lambda: None)
+    dialog._on_repaired({"path": str(tmp_path / "still.stl"), "watertight": False})
+    assert "still not watertight" in dialog.status.text()
+    dialog.close()

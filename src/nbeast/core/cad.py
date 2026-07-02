@@ -256,6 +256,16 @@ def tessellate(geometry_path, out_dir) -> list[str]:
     return _run_json(cad_python(), _GEN, payload)["stls"]
 
 
+def repair_stl(geometry_path, out_path) -> dict:
+    """Best-effort watertight repair of an STL (weld vertices, drop bad faces, fill
+    holes, fix normals). Returns ``{"path": repaired_stl, "watertight": [bool …]}`` —
+    the repaired file and each solid's watertightness after repair."""
+    if cad_python() is None:
+        raise RuntimeError("CAD env not available")
+    payload = {"mode": "repair", "path": str(geometry_path), "out": str(out_path)}
+    return _run_json(cad_python(), _GEN, payload)
+
+
 def generate_h5m(geometry_path, material_tags, out_path,
                  max_mesh_size: float = 10.0, min_mesh_size: float = 1.0) -> str:
     """STEP/STL -> DAGMC .h5m, one material tag per solid. Returns the .h5m path.
