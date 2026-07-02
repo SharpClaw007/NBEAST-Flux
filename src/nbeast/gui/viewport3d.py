@@ -256,6 +256,18 @@ class FluxViewport(QWidget):
             self._placeholder.show()
             self._placeholder.setText(f"3D view error: {exc}")
 
+    def clear(self, message: str = "Run a simulation to see the flux map here.") -> None:
+        """Blank the map back to its placeholder (used when results go stale)."""
+        self._vtk_path = None
+        self._tracks = None
+        if self._interactor is not None:
+            try:
+                self._interactor.clear()
+            except Exception:  # noqa: BLE001 — never let a teardown error escape
+                pass
+        self._placeholder.setText(message)
+        self._placeholder.show()
+
     def render_flux(self) -> None:
         if not self._vtk_path:
             return

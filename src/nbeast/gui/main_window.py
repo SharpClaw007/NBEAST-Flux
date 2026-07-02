@@ -135,6 +135,8 @@ class MainWindow(QMainWindow):
         self.last_result = None
         self.last_diagnostics = None
         self._native_logged = False       # log the native-engine note once per session
+        self._freshness = "none"          # result-freshness state (see _FRESHNESS)
+        self._run_signature_done = None    # signature of the config the shown results ran
 
         # Persistent project: run history + last-used model state survive restarts.
         self.project = Project.open_or_create(project_dir or default_project,
@@ -322,6 +324,11 @@ class MainWindow(QMainWindow):
         tb.addWidget(self.run_button)
         tb.addWidget(self.stop_button)
 
+        self._fresh_badge = QLabel()
+        self._fresh_badge.setContentsMargins(8, 0, 4, 0)
+        tb.addWidget(self._fresh_badge)
+        self._set_freshness(self._freshness)
+
         tb.addSeparator()
         tb.addWidget(QLabel(" Units: "))
         self.units_combo = QComboBox()
@@ -344,16 +351,16 @@ class MainWindow(QMainWindow):
         self.batches_spin = QSpinBox(self)
         self.batches_spin.setRange(10, 100_000)
         self.batches_spin.setValue(100)
-        self.batches_spin.valueChanged.connect(lambda _: self._refresh_tree())
+        self.batches_spin.valueChanged.connect(self._on_run_setting_changed)
         self.particles_spin = QSpinBox(self)
         self.particles_spin.setRange(100, 10_000_000)
         self.particles_spin.setSingleStep(1000)
         self.particles_spin.setValue(2000)
-        self.particles_spin.valueChanged.connect(lambda _: self._refresh_tree())
+        self.particles_spin.valueChanged.connect(self._on_run_setting_changed)
         self.seed_spin = QSpinBox(self)
         self.seed_spin.setRange(1, 2_147_483_647)
         self.seed_spin.setValue(1)
-        self.seed_spin.valueChanged.connect(lambda _: self._refresh_tree())
+        self.seed_spin.valueChanged.connect(self._on_run_setting_changed)
         # These are state only (edited via the Settings group), never shown directly —
         # hide them so they don't render at the window origin.
         for w in (self.quality_combo, self.batches_spin, self.particles_spin, self.seed_spin):
@@ -463,6 +470,7 @@ class MainWindow(QMainWindow):
         self._preview_timer.setInterval(150)
         self._preview_timer.timeout.connect(self._refresh_geometry_preview)
         self.doc.changed.connect(self._preview_timer.start)
+        self.doc.changed.connect(self._mark_config_changed)
         self._refresh_geometry_preview()
         self._ensure_default_study()
         self._refresh_studies()
@@ -512,6 +520,94 @@ class MainWindow(QMainWindow):
     def _is_cad(self) -> bool:
         return self._template == CAD_TEMPLATE
 
+    # ---- result freshness (is what's on screen the current config?) --------
+    _FRESHNESS = {
+        # state -> (label, text colour, background)
+        "none":    ("Not simulated",           "#7a7a7a", "#eeeeee"),
+        "running": ("Simulating…",             "#1a6dd1", "#e3efff"),
+        "fresh":   ("Results current",         "#1f9d4d", "#e4f6ea"),
+        "stale":   ("Config changed — re-run", "#a15c00", "#fbecd2"),
+        "saved":   ("Viewing saved run",       "#4a5568", "#e9edf3"),
+    }
+
+    def _set_freshness(self, state: str) -> None:
+        self._freshness = state
+        if not hasattr(self, "_fresh_badge"):
+            return
+        label, fg, bg = self._FRESHNESS[state]
+        self._fresh_badge.setText(f"●  {label}")
+        self._fresh_badge.setStyleSheet(
+            f"color:{fg}; background:{bg}; border-radius:7px; padding:3px 10px; font-weight:600;")
+        self._fresh_badge.setToolTip({
+            "none": "This configuration hasn't been simulated yet — press Run.",
+            "running": "A simulation is in progress.",
+            "fresh": "The results on screen match the current model configuration.",
+            "stale": "The model changed since the last run — the shown results are out of "
+                     "date. Press Run to update.",
+            "saved": "Showing a saved run's results, not the current configuration.",
+        }[state])
+
+    def _current_signature(self) -> str:
+        """A stable fingerprint of everything that would change the result, so we can
+        tell whether the displayed results still match the current configuration."""
+        import json
+
+        if self._is_cad:
+            return "cad"
+        return json.dumps({
+            "t": self._template,
+            "p": self._param_values.get(self._template, {}),
+            "m": self._material_values.get(self._template, {}),
+            "b": self.batches_spin.value(),
+            "n": self.particles_spin.value(),
+            "s": self.seed_spin.value(),
+        }, sort_keys=True, default=str)
+
+    def _clear_results(self) -> None:
+        """Blank the result viewports (convergence / flux map / spectrum) and disable the
+        results list — the geometry preview stays (it tracks the live config)."""
+        if not hasattr(self, "flux_view"):
+            return
+        self.monitor.reset()
+        self.spectrum_view.clear()
+        self.flux_view.clear()
+        self.model_tree.set_results_enabled(False)
+        self._statepoint = None
+        if self.tabs.currentWidget() in (self.monitor, self.flux_view, self.spectrum_view):
+            self.tabs.setCurrentWidget(self.geometry_view)
+
+    def _reset_for_new_template(self) -> None:
+        """Template switch: clear stale visuals + the message console, back to 'not
+        simulated'."""
+        if not hasattr(self, "messages"):
+            return
+        self._clear_results()
+        self.messages.clear()
+        self._run_signature_done = None
+        self._set_freshness("none")
+
+    def _on_run_setting_changed(self, _value=None) -> None:
+        self._refresh_tree()
+        self._mark_config_changed()
+
+    def _mark_config_changed(self) -> None:
+        """A model / run-setting edit. If the results on screen no longer match the
+        current config, clear them (+ the console) and flag the config un-simulated."""
+        if not hasattr(self, "_fresh_badge") or not hasattr(self, "messages"):
+            return
+        if getattr(self, "controller", None) is not None and self.controller.running:
+            return
+        if self._freshness == "fresh":
+            if self._current_signature() == self._run_signature_done:
+                return                        # e.g. an undo back to the run's config
+            self._clear_results()
+            self.messages.clear()
+            self._set_freshness("stale")
+        elif self._freshness == "saved":
+            self._clear_results()
+            self.messages.clear()
+            self._set_freshness("none")
+
     def set_template(self, name: str) -> None:
         if name == CAD_TEMPLATE:
             self._select_cad_template()
@@ -523,6 +619,7 @@ class MainWindow(QMainWindow):
             self.template_combo.setCurrentText(name)
         self.properties.setRowCount(0)
         self._refresh_tree()
+        self._reset_for_new_template()
 
     def _select_cad_template(self) -> None:
         from nbeast.core import cad
@@ -537,6 +634,7 @@ class MainWindow(QMainWindow):
             self.template_combo.setCurrentText(CAD_TEMPLATE)
         self.properties.setRowCount(0)
         self._refresh_tree()
+        self._reset_for_new_template()
         self.statusBar().showMessage(
             "Custom CAD — click Geometry (or Run) to import a STEP file and assign materials."
         )
@@ -1063,7 +1161,9 @@ class MainWindow(QMainWindow):
         self.monitor.reset()
         self.monitor.mark_inactive(0 if self._is_fixed_source else _inactive_for(self.batches_spin.value()))
         self.spectrum_view.clear()
+        self.flux_view.clear("Simulating…")
         self.model_tree.set_results_enabled(False)
+        self._set_freshness("running")
         self.run_action.setEnabled(False)
         self.stop_action.setEnabled(True)
         self._log(f"Run started — {self._template}, {self.batches_spin.value()} batches × "
@@ -1126,6 +1226,15 @@ class MainWindow(QMainWindow):
             self._load_results(result.statepoint)
             self._archive_run(result)
             self._snapshot_keff_study(result)
+            self._run_signature_done = self._current_signature()
+            self._set_freshness("fresh")
+        elif result.cancelled and result.batches:
+            # A stopped run: the partial convergence on screen is for this config.
+            self._run_signature_done = self._current_signature()
+            self._set_freshness("fresh")
+        else:
+            # Errored / produced nothing — start_run already blanked the viewports.
+            self._set_freshness("stale" if self._run_signature_done else "none")
 
     def _snapshot_keff_study(self, result) -> None:
         """Persist a k-eff run's headline result onto the active (or default) study."""
@@ -1506,6 +1615,7 @@ class MainWindow(QMainWindow):
         )
         self._load_results(str(sp))
         self._replay_convergence(str(sp), record.inactive or 0)
+        self._set_freshness("saved")     # these results are a saved run, not the live config
         self.statusBar().showMessage(f"Loaded {record.title()} ({run_id})")
 
     def _replay_convergence(self, statepoint: str, n_inactive: int) -> None:
@@ -1800,6 +1910,8 @@ class MainWindow(QMainWindow):
             overlay = (res.get("stls"), res.get("colors"), res.get("labels"))
             self._load_results(sp, cad_overlay=overlay)
             self._replay_convergence(sp, 0)
+            self._run_signature_done = self._current_signature()   # "cad"
+            self._set_freshness("fresh")
             self.tabs.setCurrentWidget(self.flux_view)
         elif res.get("energy_edges") and res.get("flux"):
             self.spectrum_view.set_spectrum(res["energy_edges"], res["flux"])

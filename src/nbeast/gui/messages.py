@@ -90,6 +90,11 @@ class MessagesStrip(QWidget):
         if label:
             self.progress_label.setText(label)
 
+    def clear(self) -> None:
+        """Empty the message log (used when the model changes and old output is stale)."""
+        self.list.clear()
+        self.clear_progress()
+
     def clear_progress(self) -> None:
         self.progress.hide()
         self.progress_label.setText("")
