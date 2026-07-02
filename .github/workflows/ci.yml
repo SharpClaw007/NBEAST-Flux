@@ -36,6 +36,9 @@ jobs:
             pyside6
             pyqtgraph
             vtk
+            pyvista
+            pyvistaqt
+            trimesh
             pytest
             pip
 
