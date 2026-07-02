@@ -95,8 +95,17 @@ class WelcomeDialog(QDialog):
         self.resize(760, 560)
         layout = QVBoxLayout(self)
 
-        heading = QLabel("<h2>NBEAST</h2><span style='color:#666'>neutron-flux Monte Carlo</span>")
-        layout.addWidget(heading)
+        from . import brand
+
+        head_row = QHBoxLayout()
+        mark = QLabel()
+        mark.setPixmap(brand.logo_pixmap(56))
+        head_row.addWidget(mark)
+        heading = QLabel(f"<h2 style='margin:0'>NBEAST</h2>"
+                         f"<span style='color:#666'>{brand.SUBTITLE}</span>")
+        head_row.addWidget(heading)
+        head_row.addStretch(1)
+        layout.addLayout(head_row)
 
         body = QHBoxLayout()
         layout.addLayout(body, 1)

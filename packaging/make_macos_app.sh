@@ -17,7 +17,7 @@ APP="${1:-$REPO/NBEAST.app}"
 PYTHON_BIN="${NBEAST_PYTHON:-$HOME/miniforge3/envs/nbeast/bin/python}"
 ENTRY="$(dirname "$PYTHON_BIN")/nbeast"
 XS="$REPO/data/cross_sections.xml"
-ICON_SRC="$REPO/renders/godiva_flux_volume.png"
+ICON_SRC="$REPO/renders/nbeast_icon.png"
 
 if [[ ! -x "$PYTHON_BIN" ]]; then
   echo "error: interpreter not found at $PYTHON_BIN (set NBEAST_PYTHON)" >&2

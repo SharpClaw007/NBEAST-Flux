@@ -74,8 +74,11 @@ def main() -> int:
 
     from .main_window import MainWindow
 
+    from . import brand
+
     app = QApplication(sys.argv)
     app.setApplicationName("NBEAST")
+    app.setWindowIcon(brand.app_icon())
     window = MainWindow()
     window.show()
     window.maybe_show_welcome()

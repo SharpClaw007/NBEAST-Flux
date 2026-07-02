@@ -79,6 +79,9 @@ class MainWindow(QMainWindow):
                  project_dir: str | Path | None = None, parent=None):
         super().__init__(parent)
         self.setWindowTitle("NBEAST — neutron-flux Monte Carlo")
+        from . import brand
+
+        self.setWindowIcon(brand.app_icon())
         self.resize(1440, 900)
         self._restore_window_state()
 
@@ -196,6 +199,12 @@ class MainWindow(QMainWindow):
         messages_action.triggered.connect(
             lambda: self.messages.toggle.setChecked(not self.messages.toggle.isChecked()))
         view_menu.addAction(messages_action)
+
+        help_menu = self.menuBar().addMenu("&Help")
+        about_action = QAction("About NBEAST", self)
+        about_action.setMenuRole(QAction.AboutRole)   # macOS: lands in the app menu
+        about_action.triggered.connect(self._show_about)
+        help_menu.addAction(about_action)
 
         examples_menu = self.menuBar().addMenu("&Examples")
         for label, key in (
@@ -1655,6 +1664,23 @@ class MainWindow(QMainWindow):
         else:
             self.statusBar().showMessage("Depletion data isn't set up — opening the Data Library.")
             self._open_data_library(focus_category="Depletion")
+
+    def _show_about(self) -> None:
+        from . import brand
+
+        box = QMessageBox(self)
+        box.setWindowTitle("About NBEAST")
+        box.setIconPixmap(brand.logo_pixmap(96))
+        box.setText(f"<b style='font-size:16px'>NBEAST</b> &nbsp;{brand.version()}")
+        box.setInformativeText(
+            f"{brand.SUBTITLE}.<br>"
+            "NBEAST is not an acronym.<br><br>"
+            "Criticality validated against Godiva, Jezebel, and LEU-COMP-THERM-001 "
+            "(see docs/validation.md). MIT license.<br><br>"
+            f"<i>{brand.TAGLINE}</i>"
+        )
+        box.setTextInteractionFlags(Qt.TextSelectableByMouse | Qt.TextSelectableByKeyboard)
+        box.exec()
 
     def _warn_selectable(self, title: str, text: str) -> None:
         """A warning box whose text the user can select + copy (⌘C)."""

@@ -1,21 +1,35 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96" role="img" aria-label="NBEAST logo">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100" role="img" aria-label="NBEAST logo">
+  <!-- NBEAST — flux-gradient N in the Cherenkov palette. Mirrors nbeast.gui.brand
+       (same 100-unit geometry) so the vector and the in-app mark cannot drift. -->
   <defs>
-    <linearGradient id="flux" x1="0" y1="1" x2="1" y2="0">
-      <stop offset="0" stop-color="#440154"/>
-      <stop offset="0.55" stop-color="#21918c"/>
-      <stop offset="1" stop-color="#fde725"/>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0b1e3d"/>
+      <stop offset="1" stop-color="#071227"/>
     </linearGradient>
+    <radialGradient id="pool" cx="0.30" cy="0.88" r="0.85">
+      <stop offset="0" stop-color="#35d0ff" stop-opacity="0.18"/>
+      <stop offset="1" stop-color="#35d0ff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="flux" x1="0.16" y1="0.82" x2="0.84" y2="0.18">
+      <stop offset="0" stop-color="#35d0ff"/>
+      <stop offset="0.45" stop-color="#4fc7f7"/>
+      <stop offset="1" stop-color="#ff9f43"/>
+    </linearGradient>
+    <radialGradient id="spark" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#ffe3bd"/>
+      <stop offset="1" stop-color="#ff9f43"/>
+    </radialGradient>
   </defs>
-  <!-- panel -->
-  <rect x="3" y="3" width="90" height="90" rx="20" fill="#0e1226"/>
-  <rect x="3" y="3" width="90" height="90" rx="20" fill="url(#flux)" opacity="0.16"/>
-  <!-- core sphere (criticality / pin) -->
-  <circle cx="48" cy="48" r="23" fill="none" stroke="url(#flux)" stroke-width="3.5"/>
-  <circle cx="48" cy="48" r="6.5" fill="#21918c"/>
-  <!-- scattering neutron track -->
-  <polyline points="14,70 33,55 29,41 47,40 45,26 65,31 62,19 82,24"
-            fill="none" stroke="#fde725" stroke-width="2.6"
-            stroke-linejoin="round" stroke-linecap="round"/>
-  <!-- the neutron -->
-  <circle cx="82" cy="24" r="4.2" fill="#fde725"/>
+  <rect x="0" y="0" width="100" height="100" rx="22" fill="url(#tile)"/>
+  <rect x="0" y="0" width="100" height="100" rx="22" fill="url(#pool)"/>
+  <!-- halo: the same letter path, stroked wide + translucent -->
+  <path d="M16 18 h18 v64 h-18 z  M34 18 l32 50 v14 l-32 -50 z  M66 18 h18 v64 h-18 z"
+        fill="none" stroke="#35d0ff" stroke-opacity="0.27" stroke-width="7"
+        stroke-linejoin="round"/>
+  <!-- the N: left bar, diagonal band, right bar (one path) -->
+  <path d="M16 18 h18 v64 h-18 z  M34 18 l32 50 v14 l-32 -50 z  M66 18 h18 v64 h-18 z"
+        fill="url(#flux)"/>
+  <!-- fission spark at the N's terminal -->
+  <path d="M84 9 l2.1 6.9 L93 18 l-6.9 2.1 L84 27 l-2.1 -6.9 L75 18 l6.9 -2.1 z"
+        fill="url(#spark)"/>
 </svg>

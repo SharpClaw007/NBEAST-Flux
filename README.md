@@ -1,15 +1,13 @@
 <div align="center">
 
-<img src="public/brand/nbeast-logo.svg" alt="NBEAST logo" width="76" height="76" />
-
-# NBEAST
+<img src="renders/nbeast_banner.png" alt="NBEAST — neutron-flux Monte Carlo on OpenMC" width="720" />
 
 ### Neutron-flux Monte Carlo simulation, made approachable.
 
 An offline, open-source desktop GUI for neutron-transport Monte Carlo, built on
 [OpenMC](https://openmc.org). Build a reactor model with a few clicks, watch criticality
 converge live, and explore flux, fission, spectra, and neutron tracks — simple enough for
-students, deep enough for experts.
+students, deep enough for experts. *(NBEAST is not an acronym.)*
 
 [![CI](https://github.com/SharpClaw007/NBEAST-Flux/actions/workflows/ci.yml/badge.svg)](https://github.com/SharpClaw007/NBEAST-Flux/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
