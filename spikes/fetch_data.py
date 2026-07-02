@@ -28,7 +28,7 @@ from openmc.data import DataLibrary
 # Curated nuclide set for the pin-cell / criticality spike. Expand for v1.
 NEUTRON_NUCLIDES = [
     "U234", "U235", "U236", "U238",  # enrichment expansion
-    "O16", "O17",
+    "O16", "O17", "O18",             # all natural O isotopes — UO2/water need_data on O18 otherwise
     "H1", "H2",
     "Zr90", "Zr91", "Zr92", "Zr94", "Zr96",
 ]
