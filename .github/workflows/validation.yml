@@ -1,0 +1,76 @@
+name: validation (full-data anchors)
+
+# The ordinary CI (ci.yml) skips the published-benchmark anchors that need nuclides
+# beyond the bundled H/O/U/Zr starter (Jezebel Pu-Ga, LEU-COMP-THERM-001 6061-Al clad,
+# Mosteller borated moderator). This scheduled job downloads the extended set and runs
+# them — regenerating docs/validation.md from live runs and failing on band drift — so
+# the ICSBEP anchors are exercised automatically, somewhere, not just by hand.
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"        # 06:00 UTC every Monday
+  workflow_dispatch:
+
+jobs:
+  anchors:
+    name: full-data criticality anchors
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Headless Qt system libs
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libdbus-1-3
+
+      - name: Set up conda env
+        uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: nbeast-val
+          condarc: |
+            channels:
+              - conda-forge
+          create-args: >-
+            python=3.12
+            openmc=0.15.3
+            pyside6
+            pyqtgraph
+            vtk
+            pyvista
+            pyvistaqt
+            trimesh
+            pytest
+            pip
+
+      - name: Install package + data downloader
+        run: pip install -e . openmc_data_downloader==0.6.1 pytest-timeout radioactivedecay sandy
+
+      - name: Cache extended cross-section data
+        uses: actions/cache@v4
+        with:
+          path: data
+          key: nbeast-xs-data-extended-${{ hashFiles('spikes/fetch_data.py') }}
+
+      - name: Fetch extended cross-section data (starter + anchors)
+        run: python spikes/fetch_data.py data --extended
+
+      - name: Regenerate + verify the validation anchor table (fails on band drift)
+        env:
+          OPENMC_CROSS_SECTIONS: ${{ github.workspace }}/data/cross_sections.xml
+          QT_QPA_PLATFORM: offscreen
+        run: python scripts/regenerate_validation.py
+
+      - name: Run the data-gated benchmark + poison regressions
+        env:
+          OPENMC_CROSS_SECTIONS: ${{ github.workspace }}/data/cross_sections.xml
+          QT_QPA_PLATFORM: offscreen
+        run: pytest -v --timeout=900 --timeout-method=thread tests/test_benchmarks.py tests/test_poisons.py
+
+      - name: Upload regenerated validation doc
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: validation-md
+          path: docs/validation.md

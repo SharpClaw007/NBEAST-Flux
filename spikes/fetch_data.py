@@ -34,6 +34,18 @@ NEUTRON_NUCLIDES = [
 ]
 SAB_TABLES = ["c_H_in_H2O"]
 
+# Extended set for the scheduled full-data validation job: the nuclides the published
+# ICSBEP/Mosteller anchors need beyond the bundled starter (Jezebel Pu-Ga, LCT-001 6061-Al
+# clad trace elements, Mosteller borated moderator). Kept broad enough that the element
+# expansions used by those models resolve.
+EXTENDED_NUCLIDES = [
+    "Pu239", "Pu240", "Pu241", "Pu242", "Ga69", "Ga71",              # Jezebel
+    "Al27", "Cr50", "Cr52", "Cr53", "Cr54", "Fe54", "Fe56", "Fe57", "Fe58",
+    "Mn55", "Cu63", "Cu65", "Mg24", "Mg25", "Mg26", "Ti46", "Ti47", "Ti48",
+    "Ti49", "Ti50", "Zn64", "Zn66", "Zn67", "Zn68", "Zn70", "Si28", "Si29", "Si30",
+    "B10", "B11",                                                    # Mosteller borated water
+]
+
 NEUTRON_LIB = "ENDFB-8.0-NNDC"
 SAB_LIB = "ENDFB-7.1-NNDC"  # 8.0 sab assets are 404; 7.1 works
 
@@ -52,11 +64,12 @@ def _dl(*args: str) -> None:
     raise RuntimeError(f"data download failed after 5 attempts: {last}")
 
 
-def build(dest: pathlib.Path) -> pathlib.Path:
+def build(dest: pathlib.Path, extended: bool = False) -> pathlib.Path:
     dest.mkdir(parents=True, exist_ok=True)
 
+    nuclides = NEUTRON_NUCLIDES + (EXTENDED_NUCLIDES if extended else [])
     # Neutron data straight into dest.
-    _dl("-l", NEUTRON_LIB, "-i", *NEUTRON_NUCLIDES, "-d", str(dest), "--no-overwrite")
+    _dl("-l", NEUTRON_LIB, "-i", *nuclides, "-d", str(dest), "--no-overwrite")
 
     # S(a,b) into a temp dir, then copy the .h5 into dest.
     with tempfile.TemporaryDirectory() as tmp:
@@ -75,5 +88,7 @@ def build(dest: pathlib.Path) -> pathlib.Path:
 
 
 if __name__ == "__main__":
-    dest = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "data").resolve()
-    build(dest)
+    argv = [a for a in sys.argv[1:] if a != "--extended"]
+    extended = "--extended" in sys.argv[1:]
+    dest = pathlib.Path(argv[0] if argv else "data").resolve()
+    build(dest, extended=extended)

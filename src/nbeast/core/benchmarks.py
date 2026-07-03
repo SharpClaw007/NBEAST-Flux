@@ -228,3 +228,73 @@ def leu_comp_therm_001(nx: int = 20, ny: int = 18, batches: int = 150,
     settings = templates._eigenvalue_settings(batches, inactive, particles, source, seed)
     return openmc.model.Model(geometry, openmc.Materials([fuel_mat, clad_mat, water_mat]),
                               settings)
+
+
+# ===========================================================================
+# Single source of truth for validation: published values + acceptance bands.
+# Both the pytest regressions and scripts/regenerate_validation.py derive from
+# this table, so the doc and the tests can never silently diverge. The CI band
+# widens automatically: it is n_sigma·√(σ_pub² + σ_measured²) + abs_pad, and a
+# cheap CI run simply has a larger σ_measured.
+# ===========================================================================
+from dataclasses import dataclass, field  # noqa: E402
+
+
+@dataclass(frozen=True)
+class Reference:
+    key: str
+    label: str                 # doc Results-table row label
+    published: float           # published / expected value
+    published_sigma: float     # published 1σ (0 for a self-regression anchor)
+    source: str                # provenance string (ICSBEP id, report, or "self-regression")
+    factory: str               # benchmarks.<factory> that builds the model
+    doc_quality: tuple         # (batches, inactive, particles, seed) for the doc-grade run
+    ci_quality: tuple          # (batches, inactive, particles, seed) for the CI regression
+    n_sigma: float = 4.0       # acceptance width in combined σ …
+    abs_pad: float = 0.004     # … plus this absolute margin (omitted geometry, kernel bias)
+    needs: tuple = ()          # extra data beyond the bundled H/O/U/Zr starter
+    needs_kind: str = "nuclide"  # "nuclide" (exact names) or "element" (any isotope)
+
+
+def within_band(ref: "Reference", measured: float, measured_sigma: float) -> bool:
+    """True iff ``measured`` agrees with the published value inside the acceptance band."""
+    combined = (ref.published_sigma ** 2 + measured_sigma ** 2) ** 0.5
+    return abs(measured - ref.published) <= ref.n_sigma * combined + ref.abs_pad
+
+
+def band(ref: "Reference", measured_sigma: float) -> tuple[float, float]:
+    """The (lo, hi) acceptance interval for a given measured σ — for doc rendering."""
+    half = ref.n_sigma * (ref.published_sigma ** 2 + measured_sigma ** 2) ** 0.5 + ref.abs_pad
+    return (ref.published - half, ref.published + half)
+
+
+REFERENCES: dict[str, Reference] = {
+    "godiva": Reference(
+        "godiva", "Godiva k-eff — bare HEU sphere (r = 8.7407 cm)",
+        1.0000, 0.0010, "ICSBEP HEU-MET-FAST-001", "godiva",
+        doc_quality=(200, 40, 15000, 1), ci_quality=(120, 20, 5000, 1)),
+    "jezebel": Reference(
+        "jezebel", "Jezebel k-eff — bare δ-phase Pu-Ga sphere (r = 6.3849 cm)",
+        1.0000, 0.0020, "ICSBEP PU-MET-FAST-001", "jezebel",
+        doc_quality=(200, 40, 15000, 1), ci_quality=(120, 20, 5000, 1),
+        abs_pad=0.005, needs=JEZEBEL_NUCLIDES, needs_kind="nuclide"),
+    "lct001": Reference(
+        "lct001", "LEU-COMP-THERM-001 — water-moderated 2.35 % UO₂ rod cluster",
+        1.0000, 0.0031, "ICSBEP LEU-COMP-THERM-001 (Case 1)", "leu_comp_therm_001",
+        doc_quality=(150, 40, 10000, 1), ci_quality=(120, 40, 4000, 1),
+        abs_pad=0.006, needs=LCT001_ELEMENTS, needs_kind="element"),
+    "mosteller_hfp": Reference(
+        "mosteller_hfp", "Mosteller pin cell k∞ (3.9 %, HFP)",
+        MOSTELLER_KEFF[3.9]["HFP"][0], MOSTELLER_KEFF[3.9]["HFP"][1],
+        "Mosteller LA-UR-07-0922 (ENDF/B-VII.0)", "mosteller_pincell",
+        doc_quality=(120, 25, 8000, 1), ci_quality=(100, 25, 4000, 1),
+        abs_pad=0.006, needs=("B10", "B11"), needs_kind="nuclide"),
+    "pincell": Reference(
+        "pincell", "PWR pin cell k∞ — fresh 3.2 % UO₂",
+        1.4130, 0.0, "NBEAST self-regression (not an external truth)", "pincell",
+        doc_quality=(150, 40, 10000, 1), ci_quality=(80, 20, 2000, 1),
+        n_sigma=0.0, abs_pad=0.012),
+}
+
+# Published Mosteller Doppler coefficient for the 3.9 wt% pair (pcm/K), ENDF/B-VII.0.
+MOSTELLER_DOPPLER_PCM_K = (-2.20, 0.09)

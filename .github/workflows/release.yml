@@ -13,8 +13,55 @@ permissions:
   contents: write   # create the Release and upload assets
 
 jobs:
+  # A release must not build from a red suite: run the tests first and gate both
+  # installer builds on them.
+  test:
+    name: tests (gate)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Headless Qt system libs
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libdbus-1-3
+      - name: Set up conda env
+        uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: nbeast-ci
+          condarc: |
+            channels:
+              - conda-forge
+          create-args: >-
+            python=3.12
+            openmc=0.15.3
+            pyside6
+            pyqtgraph
+            vtk
+            pyvista
+            pyvistaqt
+            trimesh
+            pytest
+            pip
+      - name: Install package + data downloader
+        run: pip install -e . openmc_data_downloader==0.6.1 pytest-timeout radioactivedecay sandy
+      - name: Cache cross-section data
+        uses: actions/cache@v4
+        with:
+          path: data
+          key: nbeast-xs-data-${{ hashFiles('spikes/fetch_data.py') }}
+      - name: Fetch curated cross-section data
+        run: python spikes/fetch_data.py data
+      - name: Run tests
+        env:
+          OPENMC_CROSS_SECTIONS: ${{ github.workspace }}/data/cross_sections.xml
+          QT_QPA_PLATFORM: offscreen
+        run: pytest -v --timeout=300 --timeout-method=thread
+
   linux:
     name: installer (linux-64)
+    needs: test
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -46,6 +93,12 @@ jobs:
         run: |
           export NBEAST_ENVBIN="$CONDA_PREFIX/bin"
           packaging/build_installer.sh linux-64
+      - name: Installer smoke (install → import → Godiva k≈1)
+        run: |
+          inst=$(ls packaging/dist/NBEAST-*.sh | head -1)
+          bash "$inst" -b -p /tmp/nbsmoke
+          OPENMC_CROSS_SECTIONS=/tmp/nbsmoke/share/nbeast/data/cross_sections.xml \
+            /tmp/nbsmoke/bin/python scripts/installer_smoke.py
       - name: Attach installer to the Release
         uses: softprops/action-gh-release@v2
         with:
@@ -57,6 +110,7 @@ jobs:
   # (Best-effort in CI; the proven fallback is a local build + upload — see RELEASE.md.)
   macos-arm64:
     name: installer (osx-arm64)
+    needs: test
     runs-on: macos-14
     steps:
       - uses: actions/checkout@v4
@@ -95,6 +149,13 @@ jobs:
         run: |
           export NBEAST_ARM64_CHANNEL="$HOME/arm64ch"
           packaging/build_installer.sh osx-arm64
+      - name: Installer smoke (install → import → Godiva k≈1)
+        shell: bash
+        run: |
+          inst=$(ls packaging/dist/NBEAST-*.sh | head -1)
+          bash "$inst" -b -p /tmp/nbsmoke
+          OPENMC_CROSS_SECTIONS=/tmp/nbsmoke/share/nbeast/data/cross_sections.xml \
+            /tmp/nbsmoke/bin/python scripts/installer_smoke.py
       - name: Attach installer to the Release
         uses: softprops/action-gh-release@v2
         with:
