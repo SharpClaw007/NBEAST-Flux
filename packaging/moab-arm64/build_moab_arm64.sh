@@ -11,7 +11,8 @@
 # Run on Apple Silicon. Usage: ./build_moab_arm64.sh
 set -euo pipefail
 
-CONDA="$HOME/miniforge3/bin/conda"
+MINIFORGE="${MINIFORGE:-${CONDA_PREFIX:-$HOME/miniforge3}}"
+CONDA="$MINIFORGE/bin/conda"
 ENV="moab-arm64"
 TAG="5.6.0"
 SRC="/tmp/moab-src-${TAG}"
@@ -31,7 +32,7 @@ git clone --depth 1 --branch "$TAG" https://bitbucket.org/fathomteam/moab.git "$
 
 echo ">>> [3/3] build + install pymoab via scikit-build-core"
 # shellcheck disable=SC1091
-source "$HOME/miniforge3/etc/profile.d/conda.sh"
+source "$MINIFORGE/etc/profile.d/conda.sh"
 set +u                 # conda activation scripts reference unbound vars
 conda activate "$ENV"
 set -u

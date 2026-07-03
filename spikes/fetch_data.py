@@ -83,6 +83,12 @@ def build(dest: pathlib.Path, extended: bool = False) -> pathlib.Path:
         lib.register_file(str(h5))
     xml = dest / "cross_sections.xml"
     lib.export_to_xml(str(xml))
+
+    # Ship the data attribution/terms alongside the library.
+    notice = pathlib.Path(__file__).resolve().parent.parent / "packaging" / "DATA_NOTICE"
+    if notice.exists():
+        (dest / "NOTICE").write_text(notice.read_text())
+
     print(f"Wrote {xml} with {len(lib.libraries)} entries")
     return xml
 

@@ -12,14 +12,17 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 OUT="${1:-/tmp/dagmc-arm64-build}"
-CONDA="$HOME/miniforge3/bin/conda"
+# Portable conda root (env-overridable): respect an explicit MINIFORGE, then the
+# active env's root, then the historical default.
+MINIFORGE="${MINIFORGE:-${CONDA_PREFIX:-$HOME/miniforge3}}"
+CONDA="$MINIFORGE/bin/conda"
 
 # Scrub Homebrew so the conda toolchain/CMake isn't shadowed (belt-and-suspenders
 # with the -DCMAKE_IGNORE_PREFIX_PATH guard in recipe/build.sh).
 env -u HOMEBREW_PREFIX -u HOMEBREW_CELLAR -u HOMEBREW_REPOSITORY \
     -u LIBRARY_PATH -u LDFLAGS -u CPPFLAGS -u CFLAGS -u CXXFLAGS \
     -u CMAKE_PREFIX_PATH -u PKG_CONFIG_PATH -u CPATH \
-    PATH="$HOME/miniforge3/bin:/usr/bin:/bin:/usr/sbin:/sbin" \
+    PATH="$MINIFORGE/bin:/usr/bin:/bin:/usr/sbin:/sbin" \
     "$CONDA" build "$HERE/recipe" \
       -c conda-forge \
       --output-folder "$OUT" \

@@ -1,0 +1,32 @@
+NBEAST bundled nuclear data — attribution and terms
+====================================================
+
+NBEAST does not create nuclear data. The cross-section library it bundles (and the
+files downloaded on demand) are derived from the Evaluated Nuclear Data File (ENDF)
+libraries distributed by the National Nuclear Data Center (NNDC) at Brookhaven National
+Laboratory.
+
+Sources
+-------
+* Continuous-energy neutron cross sections: ENDF/B-VIII.0
+    D. A. Brown et al., "ENDF/B-VIII.0: The 8th Major Release of the Nuclear Reaction
+    Data Library…", Nuclear Data Sheets 148 (2018) 1-142. doi:10.1016/j.nds.2018.02.001
+    https://www.nndc.bnl.gov/endf/
+
+* Thermal-scattering S(alpha,beta) (H in H2O): ENDF/B-VII.1
+    (Used because the ENDF/B-VIII.0 thermal-scattering assets were unavailable at the
+    NNDC download endpoints at packaging time; the H-in-H2O kernel is nearly identical
+    between the two releases for this application.)
+
+* HDF5 processing / distribution assets via the OpenMC project and openmc_data_downloader.
+
+Terms
+-----
+The ENDF/B evaluated data are produced by the Cross Section Evaluation Working Group
+(CSEWG) and distributed by the NNDC as a public resource of the U.S. Department of
+Energy. They are freely redistributable; please retain this attribution. NBEAST bundles
+only a curated subset (by default H, O, U, Zr) to stay small; additional nuclides are
+downloaded from the same sources on request.
+
+This NOTICE covers the nuclear data only. NBEAST's own source code is under the MIT
+license (see LICENSE).

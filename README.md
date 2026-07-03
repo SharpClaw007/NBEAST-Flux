@@ -370,6 +370,8 @@ Until then, please also cite the engine NBEAST is built on — OpenMC
 
 - [**OpenMC**](https://openmc.org) — the Monte Carlo transport engine NBEAST is built on.
 - [**ENDF/B**](https://www.nndc.bnl.gov/endf/) nuclear data (NNDC, Brookhaven National Laboratory).
+  The bundled library's attribution and terms ship as `NOTICE` beside the data (source:
+  [`packaging/DATA_NOTICE`](packaging/DATA_NOTICE)).
 - [**conda-forge**](https://conda-forge.org/) — the packages and toolchain behind the offline installer.
 
 ## License

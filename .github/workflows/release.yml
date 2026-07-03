@@ -127,7 +127,10 @@ jobs:
           echo "NBEAST_ENVBIN=$HOME/mf/envs/nbeast-build/bin" >> "$GITHUB_ENV"
       - name: Build native arm64 OpenMC channel
         shell: bash
-        run: bash packaging/openmc-arm64/build_openmc_arm64.sh /tmp/openmc-feedstock "$HOME/arm64ch"
+        # RUN_PACKAGE_TESTS=0: this CI build is best-effort (the proven path is a local build
+        # + upload, see RELEASE.md); local/manual builds run the feedstock tests by default.
+        # The feedstock SHA is recorded to $HOME/arm64ch/FEEDSTOCK_SHA.txt for provenance.
+        run: RUN_PACKAGE_TESTS=0 bash packaging/openmc-arm64/build_openmc_arm64.sh /tmp/openmc-feedstock "$HOME/arm64ch"
       - name: Install native OpenMC into the build env (for data tooling)
         shell: bash
         run: |

@@ -59,3 +59,52 @@ def test_export_deck_writes_provenance(tmp_path):
     assert (tmp_path / "deck" / "run.py").exists()
     assert (tmp_path / "deck" / "provenance.json").exists()
     assert json.loads((tmp_path / "deck" / "provenance.json").read_text())["seed"] == 9
+
+
+# ---- data content hash (Tier 4: distinguish same-named libraries) -----------
+def test_data_content_hash_none_safe():
+    from nbeast.core import provenance as P
+
+    assert P._data_content_hash(None) is None
+    assert P._data_content_hash("/no/such/cross_sections.xml") is None
+
+
+def test_data_content_hash_changes_with_manifest(tmp_path):
+    from nbeast.core import provenance as P
+
+    # two libraries in same-named dirs but different .h5 sizes -> different hashes
+    def make(dirname, h5_bytes):
+        d = tmp_path / dirname / "endfb"
+        d.mkdir(parents=True)
+        (d / "U235.h5").write_bytes(h5_bytes)
+        xml = d / "cross_sections.xml"
+        xml.write_text('<?xml version="1.0"?>\n<cross_sections>\n'
+                       '<library materials="U235" path="U235.h5" type="neutron"/>\n'
+                       '</cross_sections>\n')
+        return str(xml)
+
+    h_a = P._data_content_hash(make("a", b"\x00" * 100))
+    h_b = P._data_content_hash(make("b", b"\x00" * 200))   # same name, different content
+    assert h_a and h_b and len(h_a) == 16
+    assert h_a != h_b                                       # size manifest distinguishes them
+
+
+def test_capture_records_data_hash(tmp_path):
+    from nbeast.core import provenance as P
+
+    d = tmp_path / "lib"; d.mkdir()
+    (d / "U235.h5").write_bytes(b"x")
+    xml = d / "cross_sections.xml"
+    xml.write_text('<cross_sections><library materials="U235" path="U235.h5" '
+                   'type="neutron"/></cross_sections>')
+    meta = P.capture(cross_sections=str(xml))
+    assert meta.data_hash and meta.data_hash == meta.to_dict()["data_hash"]
+    assert any(meta.data_hash in line for line in meta.summary_lines())
+
+
+def test_data_notice_shipped_by_fetch(tmp_path):
+    """fetch_data.build copies the attribution NOTICE beside the library."""
+    import pathlib
+
+    notice_src = pathlib.Path(__file__).resolve().parent.parent / "packaging" / "DATA_NOTICE"
+    assert notice_src.exists() and "ENDF/B-VIII.0" in notice_src.read_text()

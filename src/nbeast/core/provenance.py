@@ -25,6 +25,32 @@ def _data_library_label(cross_sections: str | None) -> str | None:
     return p.parent.name or str(p)
 
 
+def _data_content_hash(cross_sections: str | None) -> str | None:
+    """A short content hash of the library: the cross_sections.xml index bytes plus a
+    manifest of (referenced path, file size). Distinguishes two libraries that share a
+    directory name but differ in content — without reading multi-GB .h5 files (stat only)."""
+    if not cross_sections:
+        return None
+    p = Path(cross_sections)
+    if not p.exists():
+        return None
+    import hashlib
+    import xml.etree.ElementTree as ET
+
+    h = hashlib.sha256()
+    try:
+        h.update(p.read_bytes())
+        entries = []
+        for lib in ET.parse(str(p)).getroot().iter("library"):
+            rel = lib.get("path", "")
+            fp = p.parent / rel
+            entries.append(f"{rel}:{fp.stat().st_size if fp.exists() else -1}")
+        h.update("\n".join(sorted(entries)).encode())
+    except Exception:  # noqa: BLE001 — a hash we can't compute is just None
+        return None
+    return h.hexdigest()[:16]
+
+
 @dataclass
 class RunMetadata:
     nbeast_version: str
@@ -43,6 +69,7 @@ class RunMetadata:
     engine: str | None = None       # e.g. "native-arm64" when a native OpenMC ran
     cross_sections: str | None = None
     data_library: str | None = None
+    data_hash: str | None = None      # content hash (index + file-size manifest)
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -57,10 +84,13 @@ class RunMetadata:
 
     def summary_lines(self) -> list[str]:
         """Compact provenance block for the report / about box."""
+        data = self.data_library or "unknown"
+        if self.data_hash:
+            data += f" (#{self.data_hash})"
         lines = [
             f"NBEAST {self.nbeast_version} · OpenMC {self.openmc_version}",
             f"run {self.created_utc}",
-            f"data: {self.data_library or 'unknown'}",
+            f"data: {data}",
         ]
         if self.seed is not None:
             lines.append(f"RNG seed: {self.seed} (reproducible)")
@@ -124,4 +154,5 @@ def capture(
         engine=engine,
         cross_sections=cross_sections,
         data_library=_data_library_label(cross_sections),
+        data_hash=_data_content_hash(cross_sections),
     )

@@ -459,9 +459,12 @@ from moving targets, and data provenance is label-only.
 - **Repo hygiene**: purge the stale `NBEAST-0.0.1-MacOSX-x86_64.sh` (Rosetta-era, CI no
   longer produces it) from `packaging/dist/` and ensure `dist/` artifacts stay untracked;
   align `pyproject.toml` `requires-python>=3.11` with the hard `python=3.12` pin everywhere.
-- **Upstream the gap away**: open the conda-forge `openmc-feedstock` osx-arm64 PR/issue
-  carrying our variant + Homebrew-guard patch, and the MOAB/pymoab arm64 issue. Deleting
-  our own novelty claim is the correct long-term move — the maintenance burden goes with it.
+- **Upstream the gap away** — **TBD (deferred; outward-facing, user-gated).** Open the
+  conda-forge `openmc-feedstock` osx-arm64 PR/issue carrying our variant + Homebrew-guard
+  patch, and the MOAB/pymoab arm64 issue. Deleting our own novelty claim is the correct
+  long-term move — the maintenance burden goes with it. Deferred because it posts under the
+  user's GitHub identity; the patches (variant.yaml + `-DCMAKE_IGNORE_PREFIX_PATH` guard)
+  are ready in `packaging/openmc-arm64/` when the user wants to file them.
 **Done when:** the chain rebuilds from pinned SHAs with tests on, on any Apple Silicon
 machine; bundled data carries a notice and a provenance hash; upstream PRs are open.
 

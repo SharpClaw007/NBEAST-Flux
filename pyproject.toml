@@ -7,7 +7,7 @@ name = "nbeast"
 dynamic = ["version"]
 description = "An offline, open-source desktop GUI for neutron-flux Monte Carlo simulation, built on OpenMC"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.12"   # matches the hard python=3.12 pin (CI, installer, arm64 variants)
 license = { text = "MIT" }
 authors = [{ name = "J. Reyes", email = "juanquiviri@gmail.com" }]
 keywords = ["neutronics", "monte-carlo", "openmc", "reactor-physics"]
