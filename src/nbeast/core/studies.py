@@ -102,6 +102,20 @@ STUDY_KINDS: dict[str, StudyKind] = {
                        minimum=0.1, maximum=3650.0),
         ),
     ),
+    "excursion": StudyKind(
+        "excursion", "Criticality excursion",
+        "Time-resolved power excursion: measures k + kinetics (β_eff, feedback) and "
+        "solves the burst / ramp vs time (Fuchs–Nordheim point kinetics).",
+        eigenvalue_only=True,
+        fields=(
+            StudyField("system", "Fissile metal", "choice", default="auto",
+                       choices=("auto", "HEU", "Pu"),
+                       help="Sets thermal/kinetics properties; 'auto' detects it from the fuel."),
+            StudyField("mass_kg", "Fuel mass (kg)", "float", default=0.0,
+                       minimum=0.0, maximum=1.0e6,
+                       help="Fuel mass for yield + temperature; 0 = compute from the geometry."),
+        ),
+    ),
 }
 
 

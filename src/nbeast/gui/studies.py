@@ -156,7 +156,7 @@ class StudyPane(QWidget):
                 self._editors[field.key] = editor
                 self._form.addRow(field.label + ":", editor)
                 editor.setToolTip(field.help)
-        self._load_btn.setVisible(config.kind == "keff")
+        self._load_btn.setVisible(config.kind in ("keff", "excursion"))
         self._show_result(self._store.get_result(config.study_id))
 
     # ---- form -----------------------------------------------------------------

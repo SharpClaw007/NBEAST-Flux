@@ -148,6 +148,14 @@ class MainWindow(QMainWindow):
         self.controller.finished.connect(self._on_finished)
         self.controller.failed.connect(self._on_failed)
 
+        from .excursion_controller import ExcursionController
+
+        self.excursion_controller = ExcursionController()
+        self.excursion_controller.progress.connect(self._on_excursion_progress)
+        self.excursion_controller.finished.connect(self._on_excursion_finished)
+        self.excursion_controller.failed.connect(self._on_excursion_failed)
+        self._excursion_meta: dict = {}
+
         self._build_menu()
         self._build_toolbar()
         self._build_shell()
@@ -210,7 +218,8 @@ class MainWindow(QMainWindow):
         self.doc.undo_stack.indexChanged.connect(self._on_undo_redo)
 
         view_menu = self.menuBar().addMenu("&View")
-        for i, label in enumerate(("Geometry", "Convergence", "Flux map", "Spectrum"), start=1):
+        for i, label in enumerate(("Geometry", "Convergence", "Flux map", "Spectrum",
+                                   "Excursion"), start=1):
             action = QAction(label, self)
             action.setShortcut(f"Ctrl+{i}")
             action.triggered.connect(lambda _c=False, idx=i - 1: self.tabs.setCurrentIndex(idx))
@@ -432,15 +441,19 @@ class MainWindow(QMainWindow):
         # -- right: viewport tabs over the messages strip --------------------------
         from .geometry_view import GeometryView
 
+        from .excursion_view import ExcursionView
+
         self.tabs = QTabWidget()
         self.geometry_view = GeometryView()
         self.monitor = ConvergenceMonitor()
         self.flux_view = FluxViewport()
         self.spectrum_view = SpectrumView()
+        self.excursion_view = ExcursionView()
         self.tabs.addTab(self.geometry_view, "Geometry")
         self.tabs.addTab(self.monitor, "Convergence")
         self.tabs.addTab(self.flux_view, "Flux map")
         self.tabs.addTab(self.spectrum_view, "Spectrum")
+        self.tabs.addTab(self.excursion_view, "Excursion")
         self.messages = MessagesStrip()
         right = QSplitter(Qt.Vertical)
         right.addWidget(self.tabs)
@@ -882,6 +895,9 @@ class MainWindow(QMainWindow):
         if config.kind == "keff":
             self.start_run()                       # the run archives + we snapshot on finish
             return
+        if config.kind == "excursion":
+            self._run_excursion_study(config)
+            return
         # The richer analyses keep their (working) tool UIs, now launched from the
         # persistent study and seeded from its saved config; result persistence for
         # these lands in G4. Config already persisted by the pane.
@@ -894,12 +910,137 @@ class MainWindow(QMainWindow):
             opener()
 
     def _load_study_run(self, study_id: str) -> None:
-        """Reload a keff study's most recent archived run into the viewports."""
+        """Reload a study's saved result into the viewports."""
+        config = self.studies.get(study_id)
+        if config is not None and config.kind == "excursion":
+            self._reload_excursion(study_id)
+            return
         runs = [r for r in self.project.runs]
         if runs:
             self._load_history_run(runs[-1].id)
         else:
             self._log("No saved run for this study yet — run it first.")
+
+    def _reload_excursion(self, study_id: str) -> None:
+        """Rebuild an excursion's animated view from its saved kinetics parameters
+        (analyze() is deterministic, so no re-run is needed)."""
+        from nbeast.core import kinetics as kin
+
+        result = self.studies.get_result(study_id)
+        if result is None or "keff" not in result.scalars:
+            self._log("This excursion hasn't been run yet.")
+            return
+        sc = result.scalars
+        try:
+            ex = kin.analyze(sc["keff"], kin.SYSTEMS[sc["system_key"]], mass_kg=sc["mass_kg"],
+                             beta_eff=sc["beta_eff"], generation_time=sc["generation_time"],
+                             density_reactivity=sc["density_reactivity"])
+        except Exception as exc:  # noqa: BLE001
+            self._log(f"Could not rebuild excursion: {exc}", "error")
+            return
+        self.excursion_view.set_result(ex, system_key=sc["system_key"], mass_kg=sc["mass_kg"])
+        self.tabs.setCurrentWidget(self.excursion_view)
+
+    # ---- criticality excursion study ----------------------------------------
+    def _detect_fissile_system(self) -> str:
+        """'heu' or 'pu' from the selected fissile material (Pu/MOX → pu, else heu)."""
+        if self.spec is not None:
+            for role in self.spec.material_roles:
+                key = self._material_values.get(self._template, {}).get(role.key, "")
+                if any(x in key.lower() for x in ("pu", "plut", "mox")):
+                    return "pu"
+        return "heu"
+
+    def _excursion_inputs(self, config) -> tuple[str, float, float]:
+        """Resolve (system_key, mass_kg, generation_time) from the config + geometry."""
+        from nbeast.core import kinetics as kin
+        from nbeast.core import kinetics_measure as km
+
+        choice = config.params.get("system", "auto")
+        system_key = {"HEU": "heu", "Pu": "pu"}.get(choice) or self._detect_fissile_system()
+        system = kin.SYSTEMS[system_key]
+
+        mass = float(config.params.get("mass_kg") or 0.0)
+        if mass <= 0:                                  # compute from a bare-sphere radius
+            radius = self._param_values.get(self._template, {}).get("radius")
+            if radius:
+                import math
+
+                mass = 4.0 / 3.0 * math.pi * radius ** 3 * system.density / 1000.0
+            else:
+                mass = 40.0                            # fallback; user can override in config
+        moderated = self.spec is not None and any(r.key == "moderator"
+                                                  for r in self.spec.material_roles)
+        gen = km.tabulated_generation_time("thermal" if moderated else "fast")
+        return system_key, mass, gen
+
+    def _run_excursion_study(self, config) -> None:
+        if self.controller.running or self.excursion_controller.running:
+            return
+        system_key, mass, gen = self._excursion_inputs(config)
+        self._excursion_meta = {"system_key": system_key, "mass": mass, "generation_time": gen}
+        model = self._build_base_model(
+            self.batches_spin.value(), self.particles_spin.value(),
+            _inactive_for(self.batches_spin.value()), seed=self.seed_spin.value())
+        self.run_action.setEnabled(False)
+        self.stop_action.setEnabled(True)
+        self._set_freshness("running")
+        self.messages.start_progress(3, "excursion: 3 transport passes")
+        self._log(f"Criticality excursion — {system_key.upper()}, {mass:.0f} kg fuel: "
+                  "running 3 transport passes (k, prompt-k, perturbed density)…")
+        self.excursion_controller.start(
+            model, system_key=system_key, mass_kg=mass, generation_time=gen,
+            run_root=self._run_root / "excursion")
+
+    def _on_excursion_progress(self, message: str) -> None:
+        self._log(message)
+
+    def _on_excursion_finished(self, payload) -> None:
+        from datetime import datetime, timezone
+
+        from nbeast.core.studies import StudyResult
+
+        excursion, measured = payload
+        meta = self._excursion_meta
+        self.run_action.setEnabled(True)
+        self.stop_action.setEnabled(False)
+        self.messages.clear_progress()
+        self._set_freshness("fresh")
+
+        self.excursion_view.set_result(excursion, system_key=meta["system_key"],
+                                       mass_kg=meta["mass"])
+        self.tabs.setCurrentWidget(self.excursion_view)
+
+        s = excursion.summary
+        if excursion.regime == "prompt":
+            summary = (f"prompt burst — {s['total_fissions']:.1e} fissions "
+                       f"(~{s['tnt_equivalent_kg']:.2g} kg TNT)")
+        elif excursion.regime == "delayed":
+            summary = f"delayed-super — {s.get('stable_period_s', 0):.1f}s period"
+        else:
+            summary = "subcritical — no excursion"
+        self._log(f"Excursion: {summary}")
+
+        if self._active_study is not None and self.studies.get(self._active_study):
+            self.studies.set_result(self._active_study, StudyResult(
+                ok=True, summary=summary,
+                scalars={"regime": excursion.regime, "keff": measured.keff,
+                         "beta_eff": measured.beta_eff,
+                         "generation_time": measured.generation_time,
+                         "density_reactivity": measured.density_reactivity,
+                         "mass_kg": meta["mass"], "system_key": meta["system_key"],
+                         **{k: v for k, v in s.items() if isinstance(v, (int, float))}},
+                warnings=list(excursion.warnings),
+                created_utc=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")))
+            self._refresh_studies()
+            self.study_pane.refresh_result()
+
+    def _on_excursion_failed(self, message: str) -> None:
+        self.run_action.setEnabled(True)
+        self.stop_action.setEnabled(False)
+        self.messages.clear_progress()
+        self._set_freshness("stale" if self._run_signature_done else "none")
+        self._log(f"Excursion failed: {message}", "error")
 
     def _show_group_editors(self, group: str) -> None:
         self.settings_header.setText(f"Model ▸ {group}")
@@ -1180,6 +1321,7 @@ class MainWindow(QMainWindow):
 
     def stop_run(self) -> None:
         self.controller.cancel()
+        self.excursion_controller.cancel()
         self.statusBar().showMessage("Stopping…")
 
     def _on_started(self, n_batches: int) -> None:
@@ -2080,6 +2222,7 @@ class MainWindow(QMainWindow):
         self._persist_state()
         self._save_window_state()
         self.controller.stop_and_wait()
+        self.excursion_controller.stop_and_wait()
         if getattr(self, "_cad_dialog", None) is not None:
             self._cad_dialog.close()
         super().closeEvent(event)

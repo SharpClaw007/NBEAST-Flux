@@ -1,0 +1,149 @@
+"""Criticality-excursion Study + animated result view (headless)."""
+
+import os
+
+import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+pytest.importorskip("PySide6")
+pytest.importorskip("pyqtgraph")
+
+from nbeast.core import kinetics as K  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def qapp():
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance() or QApplication([])
+    yield app
+
+
+def _win(tmp_path):
+    from nbeast.gui.main_window import MainWindow
+
+    return MainWindow(run_root=tmp_path, project_dir=tmp_path / "p")
+
+
+# ---- study registration + availability -------------------------------------
+def test_excursion_kind_registered_and_gated():
+    from nbeast.core import studies
+
+    assert "excursion" in studies.STUDY_KINDS
+    assert studies.STUDY_KINDS["excursion"].eigenvalue_only
+    assert "excursion" in studies.available_kinds(eigenvalue=True, moderated=False)   # bare metal
+    assert "excursion" not in studies.available_kinds(eigenvalue=False, moderated=False)  # fixed src
+
+
+def test_excursion_tab_present(qapp, tmp_path):
+    win = _win(tmp_path)
+    assert any(win.tabs.tabText(i) == "Excursion" for i in range(win.tabs.count()))
+    win.close()
+
+
+# ---- input resolution -------------------------------------------------------
+def test_excursion_inputs_detect_system_and_mass(qapp, tmp_path):
+    win = _win(tmp_path)
+    win.set_template("Godiva")                       # bare HEU sphere, radius param
+    win._add_study("excursion")
+    cfg = next(c for c in win.studies.configs() if c.kind == "excursion")
+    sk, mass, gen = win._excursion_inputs(cfg)
+    assert sk == "heu" and mass > 10 and gen == pytest.approx(6e-9)   # radius→mass, fast Λ
+    # explicit override + Pu choice
+    cfg.params = {"system": "Pu", "mass_kg": 12.0}
+    sk, mass, gen = win._excursion_inputs(cfg)
+    assert sk == "pu" and mass == 12.0
+    win.close()
+
+
+def test_run_excursion_study_starts_controller(qapp, tmp_path, monkeypatch):
+    win = _win(tmp_path)
+    win.set_template("Godiva")
+    win._add_study("excursion")
+    cfg = next(c for c in win.studies.configs() if c.kind == "excursion")
+    captured = {}
+    monkeypatch.setattr(win.excursion_controller, "start",
+                        lambda model, **kw: captured.update(kw))
+    win._active_study = cfg.study_id
+    win._run_excursion_study(cfg)
+    assert captured["system_key"] == "heu" and captured["mass_kg"] > 0
+    assert win._freshness == "running"
+    win.close()
+
+
+# ---- the animated view ------------------------------------------------------
+def _view(qapp):
+    from nbeast.gui.excursion_view import ExcursionView
+
+    return ExcursionView()
+
+
+def test_view_prompt_burst_populates(qapp):
+    v = _view(qapp)
+    ex = K.analyze(1.07, K.SYSTEMS["heu"], mass_kg=52)
+    v.set_result(ex, system_key="heu", mass_kg=52)
+    assert "prompt" in v._verdict.text().lower() or "$" in v._verdict.text()
+    assert v._t_plot is not None and len(v._t_plot) > 10
+    assert v._gauges["a"]._value.text() != "—"        # gauges filled
+    assert "melting" in v._warnings.text().lower() or v._warnings.text() == ""
+    v.close()
+
+
+def test_view_delayed_and_subcritical(qapp):
+    v = _view(qapp)
+    v.set_result(K.analyze(1.003, K.SYSTEMS["heu"], mass_kg=54), system_key="heu", mass_kg=54)
+    assert "delayed" in v._verdict.text().lower()
+    v.set_result(K.analyze(0.9, K.SYSTEMS["pu"], mass_kg=10), system_key="pu", mass_kg=10)
+    assert "subcritical" in v._verdict.text().lower()
+    assert v._t_plot is None                          # no curve when subcritical
+    v.close()
+
+
+def test_view_sliders_recompute(qapp):
+    v = _view(qapp)
+    v.set_result(K.analyze(1.002, K.SYSTEMS["heu"], mass_kg=52), system_key="heu", mass_kg=52)
+    before = v._ex.regime
+    v._sliders["k"].setValue(100)                     # crank k up
+    v._recompute()
+    assert v._ex.rho_dollars if False else v._ex.kinetics.rho_dollars > \
+        K.analyze(1.002, K.SYSTEMS["heu"], mass_kg=52).kinetics.rho_dollars
+    v.close()
+
+
+def test_view_play_animation_and_glow(qapp):
+    v = _view(qapp)
+    v.set_result(K.analyze(1.07, K.SYSTEMS["heu"], mass_kg=52), system_key="heu", mass_kg=52)
+    v._toggle_play()
+    for _ in range(70):
+        v._advance_play()
+    assert 0.0 <= v._core._intensity <= 1.0 and v._core._intensity > 0
+    assert v._readout.text()                           # live readout populated
+    v.close()
+
+
+def test_view_handles_no_data_gracefully(qapp):
+    v = _view(qapp)
+    v._toggle_play()                                   # nothing loaded — must not crash
+    v.set_result(K.analyze(0.95, K.SYSTEMS["pu"], mass_kg=10), system_key="pu", mass_kg=10)
+    v._toggle_play()                                   # subcritical, no curve
+    v.close()
+
+
+def test_reload_excursion_from_saved_result(qapp, tmp_path):
+    from datetime import datetime, timezone
+
+    from nbeast.core.studies import StudyResult
+
+    win = _win(tmp_path)
+    win.set_template("Godiva")
+    win._add_study("excursion")
+    sid = next(c.study_id for c in win.studies.configs() if c.kind == "excursion")
+    win.studies.set_result(sid, StudyResult(
+        ok=True, summary="prompt burst", scalars={
+            "regime": "prompt", "keff": 1.07, "beta_eff": 0.0066, "generation_time": 6e-9,
+            "density_reactivity": 1.0, "mass_kg": 52.0, "system_key": "heu"},
+        created_utc=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")))
+    win._reload_excursion(sid)
+    assert win.tabs.currentWidget() is win.excursion_view
+    assert win.excursion_view._t_plot is not None
+    win.close()
