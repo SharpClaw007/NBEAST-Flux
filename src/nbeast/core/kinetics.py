@@ -348,6 +348,15 @@ def analyze(keff: float, system: SystemKinetics, *, mass_kg: float,
 
     # Prompt supercritical → burst. Derive feedback + solve.
     alpha_E = expansion_feedback(sysk, mass_kg, density_reactivity)
+    if alpha_E <= 0:
+        # A measured dρ/d(density) ≤ 0 (statistical noise, or a genuinely feedback-free
+        # config) has no self-limiting burst — fall back to the tabulated coefficient so
+        # we still report a yield, and flag that it may be disassembly-limited instead.
+        warnings.append(
+            "No measurable expansion feedback (dρ/d(density) ≤ 0) — using the tabulated "
+            "coefficient; a real burst here may be terminated by disassembly, not "
+            "expansion, so treat the yield as indicative.")
+        alpha_E = expansion_feedback(sysk, mass_kg, 1.0)
     burst = fuchs_nordheim(kin, alpha_E, mass_kg, sysk.heat_capacity)
     # Numerical curve over a few burst widths, centered so the spike is resolved.
     t_max = 40.0 * burst.prompt_period_s
