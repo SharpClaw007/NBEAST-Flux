@@ -179,3 +179,35 @@ def test_run_excursion_refuses_moderated(qapp, tmp_path, monkeypatch):
         any("bare fissile" in win.messages.list.item(i).text().lower()
             for i in range(win.messages.list.count()))
     win.close()
+
+
+def test_stale_excursion_pruned_on_reopen(qapp, tmp_path):
+    """A criticality-excursion study saved on a moderated lattice is dropped on reopen —
+    so a reopened project doesn't carry a stale, invalid study (and its cautions) forward."""
+    from nbeast.gui.main_window import MainWindow
+
+    win = MainWindow(run_root=tmp_path, project_dir=tmp_path / "proj")
+    win.set_template("Pin cell")
+    win.studies.add("excursion", {})            # stale/invalid combo (bypasses the add gate)
+    win.studies.add("sweep", {"parameter": "pitch"})   # a valid study — must survive
+    win._persist_state()
+    win.close()
+
+    reopened = MainWindow(run_root=tmp_path, project_dir=tmp_path / "proj")
+    kinds = [c.kind for c in reopened.studies.configs()]
+    assert "excursion" not in kinds             # pruned on load
+    assert "sweep" in kinds and "keff" in kinds  # valid studies kept
+    reopened.close()
+
+
+def test_excursion_kept_on_reopen_for_bare_template(qapp, tmp_path):
+    from nbeast.gui.main_window import MainWindow
+
+    win = MainWindow(run_root=tmp_path, project_dir=tmp_path / "g")
+    win.set_template("Godiva")                  # bare sphere → excursion is valid
+    win.studies.add("excursion", {})
+    win._persist_state()
+    win.close()
+    reopened = MainWindow(run_root=tmp_path, project_dir=tmp_path / "g")
+    assert "excursion" in [c.kind for c in reopened.studies.configs()]   # kept
+    reopened.close()

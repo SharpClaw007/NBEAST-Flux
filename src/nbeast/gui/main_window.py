@@ -161,6 +161,8 @@ class MainWindow(QMainWindow):
         self._build_shell()
         self._restore_from_project()
         self._sanitize_material_values()
+        self._prune_incompatible_studies()   # drop stale studies (e.g. excursion on a lattice)
+        self._refresh_studies()
         self.statusBar().showMessage("Ready")
         self._refresh_tree()
         self._refresh_history()
@@ -835,6 +837,25 @@ class MainWindow(QMainWindow):
             self._load_history_run(str(kind[1]))
 
     # ---- studies (persistent analyses) --------------------------------------
+    def _prune_incompatible_studies(self) -> None:
+        """Drop saved studies that can't run on the current model — e.g. a criticality
+        excursion left over on a moderated lattice, which has no expansion feedback. Keeps
+        a reopened project from carrying stale studies (and their cautions) forward."""
+        from nbeast.core.studies import STUDY_KINDS
+
+        if self.spec is None:
+            return
+        moderated = any(r.key == "moderator" for r in self.spec.material_roles)
+        removed = []
+        for config in list(self.studies.configs()):
+            spec = STUDY_KINDS.get(config.kind)
+            if spec is not None and spec.bare_only and moderated:
+                self.studies.delete(config.study_id)
+                removed.append(config.name)
+        if removed:
+            self._log(f"Removed {len(removed)} study(ies) that don't apply to "
+                      f"{self._template}: {', '.join(removed)}.")
+
     def _ensure_default_study(self) -> None:
         """Every project has at least the default k-eff study, so Run has a home."""
         if not any(c.kind == "keff" for c in self.studies.configs()):
@@ -1845,6 +1866,7 @@ class MainWindow(QMainWindow):
         self.studies = self.studies.__class__(project)
         self.study_pane._store = self.studies
         self._restore_from_project()
+        self._prune_incompatible_studies()
         self._ensure_default_study()
         self._refresh_tree()
         self._refresh_history()
