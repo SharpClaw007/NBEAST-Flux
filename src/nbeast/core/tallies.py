@@ -185,3 +185,18 @@ def add_dose_mesh(
     tally.scores = ["flux"]
     _append(model, tally)
     return mesh
+
+
+def standard_tally_set(model: openmc.model.Model, *, fixed_source: bool = False) -> None:
+    """Attach NBEAST's standard result tallies — flux spectrum, reaction-rate + heating
+    slice map, 3-D flux volume, and flux-to-dose-rate map; plus the fission-source Shannon
+    entropy mesh for eigenvalue runs (skipped for fixed source, which has no fission source
+    to converge). This is the model→results instrumentation the app builds every run from;
+    it lives in core so it is scriptable and testable without the GUI."""
+    add_flux_spectrum(model, n_groups=100)
+    add_power_norm(model)                       # whole-geometry basis for absolute units
+    add_flux_slice_mesh(model, n=40)            # flux + reaction-rate + heating maps
+    add_flux_volume_mesh(model, n=30)
+    add_dose_mesh(model, n=40)                  # flux-to-dose-rate (shielding)
+    if not fixed_source:
+        add_entropy_mesh(model)                 # fission-source convergence (eigenvalue only)

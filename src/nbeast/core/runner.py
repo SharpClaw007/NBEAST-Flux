@@ -21,6 +21,12 @@ import openmc
 from nbeast.core import native
 
 
+def inactive_for(batches: int) -> int:
+    """A safe default number of inactive (source-convergence) cycles for a given
+    batch count — enough to settle the fission source without wasting active batches."""
+    return min(20, max(5, batches // 5))
+
+
 @dataclass
 class BatchUpdate:
     batch: int
@@ -143,6 +149,10 @@ class Runner:
                 result.keff = msg.get("keff")
                 result.keff_std = msg.get("keff_std")
                 result.statepoint = msg.get("statepoint")
+                if msg.get("statepoint_error") and not result.statepoint:
+                    # The run computed, but its results couldn't be saved — surface it as an
+                    # error rather than leaving the caller with a silent statepoint=None.
+                    result.error = (f"results could not be written: {msg['statepoint_error']}")
             elif kind == "error":
                 result.error = msg.get("message")
 

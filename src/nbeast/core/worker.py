@@ -123,13 +123,18 @@ def main(argv: list[str]) -> int:
             if stop["flag"]:
                 _emit({"type": "cancelled", "batch": lib.current_batch()})
                 break
-        # Persist a statepoint (with any tallies) so results can be visualised.
+        # Persist a statepoint (with any tallies) so results can be visualised. A write
+        # failure is surfaced (not silently dropped to statepoint=None) so the run reports
+        # a clear error instead of blank viewports.
         statepoint = os.path.abspath("statepoint.h5")
+        statepoint_error = None
         try:
             lib.statepoint_write(statepoint)
-        except Exception:  # noqa: BLE001
-            statepoint = None
+        except Exception as exc:  # noqa: BLE001
+            statepoint, statepoint_error = None, str(exc)
         done = {"type": "done", "statepoint": statepoint}
+        if statepoint_error:
+            done["statepoint_error"] = statepoint_error
         if not fixed_source:
             k = lib.keff()
             done["keff"], done["keff_std"] = k[0], k[1]

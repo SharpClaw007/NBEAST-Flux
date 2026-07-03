@@ -89,8 +89,9 @@ _3D_SUFFIX = "__3d"
 
 
 def _inactive_for(batches: int) -> int:
-    """A safe inactive-cycle count that leaves active batches even for small runs."""
-    return min(20, max(5, batches // 5))
+    from nbeast.core.runner import inactive_for   # the heuristic lives in core now
+
+    return inactive_for(batches)
 
 
 class MainWindow(QMainWindow):
@@ -990,41 +991,30 @@ class MainWindow(QMainWindow):
 
     # ---- criticality excursion study ----------------------------------------
     def _detect_fissile_system(self) -> str:
-        """'heu' or 'pu' from the selected fissile material (Pu/MOX → pu, else heu)."""
-        if self.spec is not None:
-            for role in self.spec.material_roles:
-                key = self._material_values.get(self._template, {}).get(role.key, "")
-                if any(x in key.lower() for x in ("pu", "plut", "mox")):
-                    return "pu"
-        return "heu"
+        """'heu' or 'pu' from the selected fissile material (physics lives in core)."""
+        from nbeast.core import kinetics as kin
+
+        return kin.detect_fissile_system(self._material_values.get(self._template, {}))
+
+    def _moderated(self) -> bool:
+        return self.spec is not None and any(r.key == "moderator"
+                                             for r in self.spec.material_roles)
 
     def _excursion_inputs(self, config) -> tuple[str, float, float]:
-        """Resolve (system_key, mass_kg, generation_time) from the config + geometry."""
+        """Resolve (system_key, mass_kg, generation_time) — delegates to core.kinetics."""
         from nbeast.core import kinetics as kin
-        from nbeast.core import kinetics_measure as km
 
-        choice = config.params.get("system", "auto")
-        system_key = {"HEU": "heu", "Pu": "pu"}.get(choice) or self._detect_fissile_system()
-        system = kin.SYSTEMS[system_key]
-
-        mass = float(config.params.get("mass_kg") or 0.0)
-        if mass <= 0:                                  # compute from a bare-sphere radius
-            radius = self._param_values.get(self._template, {}).get("radius")
-            if radius:
-                import math
-
-                mass = 4.0 / 3.0 * math.pi * radius ** 3 * system.density / 1000.0
-            else:
-                mass = 40.0                            # fallback; user can override in config
-        moderated = self.spec is not None and any(r.key == "moderator"
-                                                  for r in self.spec.material_roles)
-        gen = km.tabulated_generation_time("thermal" if moderated else "fast")
-        return system_key, mass, gen
+        return kin.excursion_inputs(
+            system_choice=config.params.get("system", "auto"),
+            mass_override=float(config.params.get("mass_kg") or 0.0),
+            radius=self._param_values.get(self._template, {}).get("radius"),
+            moderated=self._moderated(),
+            material_selections=self._material_values.get(self._template, {}))
 
     def _run_excursion_study(self, config) -> None:
         if self.controller.running or self.excursion_controller.running:
             return
-        if self.spec is not None and any(r.key == "moderator" for r in self.spec.material_roles):
+        if self._moderated():
             self._log("Criticality excursion applies to a bare fissile assembly (e.g. Godiva). "
                       "A moderated infinite lattice like this has no leakage, so uniform "
                       "expansion doesn't change k∞ — there's no expansion feedback and the "
@@ -1341,13 +1331,7 @@ class MainWindow(QMainWindow):
             batches, self.particles_spin.value(), inactive,
             seed=self.seed_spin.value(),
         )
-        tallies.add_flux_spectrum(model, n_groups=100)
-        tallies.add_power_norm(model)              # whole-geometry basis for absolute units
-        tallies.add_flux_slice_mesh(model, n=40)   # flux + reaction-rate + heating maps
-        tallies.add_flux_volume_mesh(model, n=30)
-        tallies.add_dose_mesh(model, n=40)         # flux-to-dose-rate (shielding)
-        if not self._is_fixed_source:
-            tallies.add_entropy_mesh(model)  # fission-source convergence (eigenvalue only)
+        tallies.standard_tally_set(model, fixed_source=self._is_fixed_source)
         return model
 
     def _unavailable_materials(self) -> list:

@@ -13,6 +13,7 @@ the active library and which need a download — without hiding the rest.
 
 from __future__ import annotations
 
+import logging
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -360,7 +361,10 @@ class MaterialSpec:
                     warnings.simplefilter("ignore")
                     mat = self.build()
                 names = set(mat.get_nuclides()) | {s[0] for s in getattr(mat, "_sab", [])}
-            except Exception:  # noqa: BLE001 — undeterminable => treat as needs-data
+            except Exception as exc:  # noqa: BLE001 — undeterminable => treat as needs-data
+                logging.getLogger(__name__).warning(
+                    "material %r: could not determine required nuclides (%s) — marking it "
+                    "as needs-data", getattr(self, "key", self.label), exc)
                 names = {"__unknown__"}
             finally:
                 if saved is not None:

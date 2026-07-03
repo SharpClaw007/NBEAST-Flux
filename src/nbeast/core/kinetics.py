@@ -479,3 +479,39 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+# ---------------------------------------------------------------------------
+# Model-context helpers (moved out of the GUI so they're pure + testable).
+# ---------------------------------------------------------------------------
+def detect_fissile_system(material_selections: dict) -> str:
+    """'pu' if any selected material reads as Pu/MOX, else 'heu' — sets the metal's
+    thermal/kinetics properties for an excursion."""
+    for value in (material_selections or {}).values():
+        if any(x in str(value).lower() for x in ("pu", "plut", "mox")):
+            return "pu"
+    return "heu"
+
+
+def excursion_inputs(*, system_choice: str = "auto", mass_override: float = 0.0,
+                     radius: float | None = None, moderated: bool = False,
+                     material_selections: dict | None = None) -> tuple[str, float, float]:
+    """Resolve (system_key, mass_kg, generation_time) for an excursion from the model
+    context. ``mass_override`` ≤ 0 computes the mass from a bare-sphere ``radius`` (falling
+    back to 40 kg); Λ is the tabulated fast/thermal value by moderation."""
+    from . import kinetics_measure as km
+
+    system_key = {"HEU": "heu", "Pu": "pu"}.get(system_choice) \
+        or detect_fissile_system(material_selections or {})
+    system = SYSTEMS[system_key]
+
+    mass = float(mass_override or 0.0)
+    if mass <= 0:
+        if radius:
+            import math
+
+            mass = 4.0 / 3.0 * math.pi * radius ** 3 * system.density / 1000.0
+        else:
+            mass = 40.0
+    gen = km.tabulated_generation_time("thermal" if moderated else "fast")
+    return system_key, mass, gen
