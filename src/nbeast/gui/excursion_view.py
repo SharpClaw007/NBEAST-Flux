@@ -97,7 +97,7 @@ class _ScaleBar(QWidget):
         y = 18
         lo, hi = 1e13, 1e24
         def x_of(fis):
-            fis = max(fis, lo)
+            fis = min(max(fis, lo), hi)          # keep the marker on the bar for huge yields
             return int(8 + (w - 16) * (np.log10(fis) - np.log10(lo)) /
                        (np.log10(hi) - np.log10(lo)))
         grad = QLinearGradient(0, 0, w, 0)
@@ -438,16 +438,20 @@ def _slider_geom(v: int, lo: float, hi: float) -> float:
 def _slider_anchored(v: int, lo: float, base: float, hi: float) -> float:
     """0..100 → geometric interp with 50 anchored exactly at ``base`` (lo at 0, hi at 100),
     so the neutral position reproduces the measured run and returning to it restores it."""
+    if lo <= 0 or base <= 0 or hi <= 0:          # geometric interp needs positive endpoints
+        return float(base)
     if v <= 50:
         return float(lo * (base / lo) ** (v / 50.0))
     return float(base * (hi / base) ** ((v - 50) / 50.0))
 
 
 def _time_unit(span: float):
-    for unit, scale in (("ns", 1e9), ("µs", 1e6), ("ms", 1e3), ("s", 1.0)):
+    """Largest (coarsest) unit that keeps the displayed span ≥ 1, so a ns burst reads in
+    ns and a multi-second ramp reads in s (not 1e11 ns)."""
+    for unit, scale in (("s", 1.0), ("ms", 1e3), ("µs", 1e6), ("ns", 1e9)):
         if span * scale >= 1.0:
             return unit, scale
-    return "s", 1.0
+    return "ns", 1e9
 
 
 def _eng(x: float) -> str:
