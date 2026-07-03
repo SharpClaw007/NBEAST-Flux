@@ -43,7 +43,7 @@ jobs:
             pip
 
       - name: Install package + data downloader
-        run: pip install -e . openmc_data_downloader==0.6.1 pytest-timeout radioactivedecay
+        run: pip install -e . openmc_data_downloader==0.6.1 pytest-timeout radioactivedecay sandy
 
       # Cache the curated data so most runs skip the (flaky) per-nuclide downloads.
       - name: Cache cross-section data

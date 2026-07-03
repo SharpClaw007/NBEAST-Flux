@@ -12,8 +12,9 @@ from __future__ import annotations
 
 import numpy as np
 import pyqtgraph as pg
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QObject, QThread, Signal, Slot
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QDialog,
     QDoubleSpinBox,
@@ -23,8 +24,27 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
-from nbeast.core import decay
+from nbeast.core import data_uncertainty, decay
 from .uikit import make_selectable
+
+
+class _BandWorker(QObject):
+    """Compute SANDY fission-yield uncertainty bands off the GUI thread (~seconds)."""
+    done = Signal(object)
+    failed = Signal(str)
+
+    def __init__(self, n_fissions, cooling_s, fissile):
+        super().__init__()
+        self._args = (n_fissions, cooling_s, fissile)
+
+    @Slot()
+    def run(self):
+        try:
+            n, cooling, fissile = self._args
+            self.done.emit(data_uncertainty.uncertainty_bands(
+                n, cooling, fissile=fissile, n_samples=24))
+        except Exception as exc:  # noqa: BLE001
+            self.failed.emit(str(exc))
 
 _J_PER_FISSION = 200.0e6 * 1.602_176_634e-19
 
@@ -73,6 +93,16 @@ class DecayDialog(QDialog):
         form.addRow("Irradiation time:", self.irr)
         layout.addLayout(form)
 
+        self._nd_check = QCheckBox(
+            "Nuclear-data uncertainty (SANDY fission-yield covariances) — ±1σ band on activity")
+        self._nd_check.setEnabled(data_uncertainty.is_available())
+        if not data_uncertainty.is_available():
+            self._nd_check.setToolTip("Needs the optional sandy package.")
+        self._nd_check.toggled.connect(self._toggle_bands)
+        layout.addWidget(self._nd_check)
+        self._band_thread = None
+        self._band_worker = None
+
         plots = QHBoxLayout()
         self.heat_plot = self._plot("decay heat (W)")
         self.act_plot = self._plot("activity (Bq)")
@@ -97,6 +127,7 @@ class DecayDialog(QDialog):
         p.setLabel("bottom", "cooling time (s)")
         p.setLabel("left", ylabel)
         p.setLogMode(x=True, y=True)
+        p.getAxis("left").enableAutoSIPrefix(False)     # log axis shows 10ⁿ, not ×1eN
         p.showGrid(x=True, y=True, alpha=0.25)
         return p
 
@@ -148,6 +179,8 @@ class DecayDialog(QDialog):
         return atoms
 
     def _render(self, res: dict, mode: str) -> None:
+        self._last_res = res
+        self._last_mode = mode
         t = np.asarray(res["cooling_s"][1:])          # drop t=0 for log axis
         heat = np.asarray(res["decay_heat_w"][1:])
         act = np.asarray(res["activity_bq"][1:])
@@ -171,6 +204,72 @@ class DecayDialog(QDialog):
         summary = "  ·  ".join(parts)
         self.status.setText(summary)
         self._emit(res, summary)
+        if getattr(self, "_nd_check", None) is not None and self._nd_check.isChecked() \
+                and mode == "fission":
+            self._compute_bands()
+
+    # ---- nuclear-data uncertainty bands (SANDY, off-thread) -------------------
+    def _fissile(self) -> str:
+        try:
+            return "Pu239" if self.main._detect_fissile_system() == "pu" else "U235"
+        except Exception:  # noqa: BLE001
+            return "U235"
+
+    def _toggle_bands(self, on: bool) -> None:
+        if on and self.mode.currentText() == "Fission products":
+            self._compute_bands()
+        elif not on:
+            self._render(self._last_res, self._last_mode)      # redraw without bands
+
+    def _compute_bands(self) -> None:
+        if self._band_thread is not None or not getattr(self, "_last_res", None):
+            return
+        self.status.setText(self.status.text() + "   ·   computing nuclear-data band (SANDY)…")
+        res = self._last_res
+        self._band_thread = QThread()
+        self._band_worker = _BandWorker(
+            self._n_fissions(), res["cooling_s"], self._fissile())
+        self._band_worker.moveToThread(self._band_thread)
+        self._band_thread.started.connect(self._band_worker.run)
+        self._band_worker.done.connect(self._on_bands)
+        self._band_worker.failed.connect(self._on_bands_failed)
+        self._band_thread.start()
+
+    def _n_fissions(self) -> float:
+        return self.power.value() * 1e6 / _J_PER_FISSION * self.irr.value() * 86400.0
+
+    @Slot(object)
+    def _on_bands(self, bands: dict) -> None:
+        self._teardown_band()
+        t = np.asarray(self._last_res["cooling_s"][1:])
+        mean = np.asarray(bands["activity_mean"][1:])
+        std = np.asarray(bands["activity_std"][1:])
+        lo = np.clip(mean - std, 1e-30, None)
+        hi = np.clip(mean + std, 1e-30, None)
+        c_lo = self.act_plot.plot(t, lo, pen=pg.mkPen("#1a6dd1", width=0))
+        c_hi = self.act_plot.plot(t, hi, pen=pg.mkPen("#1a6dd1", width=0))
+        band = pg.FillBetweenItem(c_lo, c_hi, brush=pg.mkBrush(26, 109, 209, 60))
+        self.act_plot.addItem(band)
+        base = self.status.text().split("   ·   computing")[0].split("   ·   nuclear-data")[0]
+        self.status.setText(
+            f"{base}   ·   nuclear-data (fission-yield) uncertainty on activity ≈ "
+            f"±{bands['activity_rel_unc'] * 100:.1f}% ({bands['n_samples']} SANDY samples)")
+
+    @Slot(str)
+    def _on_bands_failed(self, message: str) -> None:
+        self._teardown_band()
+        self.status.setText(self.status.text().split("   ·   computing")[0]
+                            + f"   ·   uncertainty band failed: {message[:80]}")
+
+    def _teardown_band(self) -> None:
+        if self._band_thread is not None:
+            self._band_thread.quit()
+            self._band_thread.wait()
+        self._band_thread = self._band_worker = None
+
+    def closeEvent(self, event) -> None:  # noqa: N802
+        self._teardown_band()
+        super().closeEvent(event)
 
     def _emit(self, res: dict, summary: str) -> None:
         from datetime import datetime, timezone

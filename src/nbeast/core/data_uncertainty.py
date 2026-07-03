@@ -1,0 +1,113 @@
+"""Nuclear-data uncertainty on the spent-fuel decay curves, via SANDY.
+
+Cross sections, fission yields and decay data all carry evaluated uncertainties (ENDF
+covariances). This module propagates the **fission-yield** uncertainties — SANDY's
+bundled ENDF/B-VIII.0 nuclear-fission-yield covariances, which need no NJOY and work
+offline — into **uncertainty bands on the decay-heat and activity curves**: how much of
+the afterheat/activity prediction is nuclear-data uncertainty rather than a point value.
+
+Method: sample each fission product's cumulative yield ~ 𝒩(FY, DFY), build an inventory,
+decay it (radioactivedecay), repeat; the spread across samples is the ±1σ data band.
+
+Scope note: full cross-section-on-k uncertainty needs NJOY to process the ENDF covariances
+into perturbed group data — a heavy Fortran toolchain outside this offline app — so the
+tractable, offline nuclear-data-UQ observable here is the decay/activity curve.
+"""
+
+from __future__ import annotations
+
+import functools
+
+# Fissile nuclide → SANDY ZAM id for its fission-yield evaluation.
+FISSILE_ZAM = {"U235": 922350, "Pu239": 942390, "U238": 922380}
+
+
+def is_available() -> bool:
+    import importlib.util
+
+    return (importlib.util.find_spec("sandy") is not None
+            and importlib.util.find_spec("radioactivedecay") is not None)
+
+
+def _zap_to_name(zap: int) -> str | None:
+    """SANDY ZAP (Z·10000 + A·10 + isomer) → radioactivedecay name ('Cs-137')."""
+    import openmc.data
+
+    z, a, m = zap // 10000, (zap % 10000) // 10, zap % 10
+    try:
+        gnds = openmc.data.gnds_name(z, a, m)          # e.g. 'Cs137' or 'Ba137_m1'
+    except Exception:  # noqa: BLE001
+        return None
+    base = gnds.split("_")[0]
+    sym = "".join(ch for ch in base if ch.isalpha())
+    mass = "".join(ch for ch in base if ch.isdigit())
+    if not sym or not mass:
+        return None
+    name = f"{sym}-{mass}"
+    return name + "m" if "_m" in gnds else name
+
+
+@functools.lru_cache(maxsize=4)
+def fission_yields(fissile: str = "U235", min_yield: float = 1.0e-4) -> dict:
+    """{nuclide: (yield, yield_uncertainty)} cumulative fission yields + 1σ, for products
+    ``radioactivedecay`` recognizes with yield ≥ ``min_yield``. From SANDY's bundled
+    ENDF/B-VIII.0 fission-yield covariances (offline)."""
+    import radioactivedecay as rd
+    import sandy
+
+    zam = FISSILE_ZAM.get(fissile, FISSILE_ZAM["U235"])
+    tape = sandy.Fy.from_endf6(sandy.get_endf6_file("endfb_80", "nfpy", zam))
+    cum = tape.data[tape.data.MT == 459]               # cumulative yields
+    known = set(rd.DEFAULTDATA.nuclides)
+    out: dict[str, tuple[float, float]] = {}
+    for zap, fy, dfy in zip(cum.ZAP, cum.FY, cum.DFY):
+        if fy < min_yield:
+            continue
+        name = _zap_to_name(int(zap))
+        if name and name in known:
+            out[name] = (float(fy), float(dfy))
+    return out
+
+
+def _decay_curve(inventory_atoms: dict, cooling_s) -> tuple[list, list]:
+    """(activity_bq[t], gamma_mev_per_s[t]) for one inventory."""
+    from nbeast.core.decay import GAMMA_MEV
+
+    import radioactivedecay as rd
+
+    inv = rd.Inventory({k: v for k, v in inventory_atoms.items() if v > 0}, "num")
+    activity, gamma = [], []
+    for t in cooling_s:
+        acts = inv.decay(float(max(t, 0.0)), "s").activities("Bq")
+        activity.append(sum(float(v) for v in acts.values()))
+        gamma.append(sum(float(v) * GAMMA_MEV.get(str(k), 0.0) for k, v in acts.items()))
+    return activity, gamma
+
+
+def uncertainty_bands(n_fissions: float, cooling_s, *, fissile: str = "U235",
+                      n_samples: int = 30, seed: int = 1) -> dict:
+    """Sample fission yields within their evaluated 1σ and decay each, returning the
+    mean and 1σ spread of the activity + γ-source curves (the nuclear-data band)."""
+    import numpy as np
+
+    yields = fission_yields(fissile)
+    names = list(yields)
+    fy = np.array([yields[n][0] for n in names])
+    dfy = np.array([max(yields[n][1], 0.0) for n in names])
+    rng = np.random.default_rng(seed)
+
+    acts, gammas = [], []
+    for _ in range(n_samples):
+        sampled = np.clip(fy + rng.normal(size=len(fy)) * dfy, 0.0, None)
+        inv = {n: float(s) * n_fissions for n, s in zip(names, sampled) if s > 0}
+        a, g = _decay_curve(inv, cooling_s)
+        acts.append(a)
+        gammas.append(g)
+    acts = np.asarray(acts)
+    gammas = np.asarray(gammas)
+    return {
+        "n_species": len(names), "n_samples": n_samples,
+        "activity_mean": acts.mean(0).tolist(), "activity_std": acts.std(0).tolist(),
+        "gamma_mean": gammas.mean(0).tolist(), "gamma_std": gammas.std(0).tolist(),
+        "activity_rel_unc": float(np.median(acts.std(0) / np.clip(acts.mean(0), 1e-30, None))),
+    }
