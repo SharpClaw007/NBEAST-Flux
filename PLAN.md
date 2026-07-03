@@ -537,10 +537,17 @@ Library search — all 7 phases (G0–G6) shipped; see
 detail. All 12 rigor criticisms were resolved first (see criticisms.md header).
 Suite: 229 passed, 5 data-gated skips.
 
-**Phase 9 — hardening (NEXT):** positioning/citations, validation automation, documented
-core API + study-script export, toolchain pinning, GUI-boundary cleanup — see the
+**Phase 9 — hardening (DONE):** all five tiers shipped (commit per tier) —
+Tier 1 comparative positioning + 7 verified citations; Tier 2 validation-as-machinery
+(REFERENCES single source of truth → doc regenerator + tests, weekly full-data anchor CI,
+release test-gate + installer smoke); Tier 3 documented `nbeast.core` API + study→script
+export + seed ergonomics; Tier 4 toolchain de-risking (pinned `FEEDSTOCK_REF` + recorded
+SHA, portable build paths, `DATA_NOTICE` + provenance content hash); Tier 5 physics out of
+`gui/` + test depth + no-silent-failure paths. See the
 [Phase 9 section](#phase-9-v4--hardening-positioning-verification-scriptability-toolchain)
-above (from the 2026-07-03 critical review). Tiers 1–5, commit per tier.
+above. **Deferred:** the conda-forge/MOAB upstream PRs (Tier 4, TBD — outward-facing,
+user-gated) and the optional RunOrchestrator/StudiesController class split (Tier 5, not in
+the Done-when).
 
 **Deferred / open:**
 - Account-gated: **Zenodo DOI + JOSS** submission (parked, needs user accounts).
