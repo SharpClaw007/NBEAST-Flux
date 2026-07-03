@@ -898,6 +898,9 @@ class MainWindow(QMainWindow):
         if config.kind == "excursion":
             self._run_excursion_study(config)
             return
+        if config.kind == "activation":
+            self._open_decay()
+            return
         # The richer analyses keep their (working) tool UIs, now launched from the
         # persistent study and seeded from its saved config; result persistence for
         # these lands in G4. Config already persisted by the pane.
@@ -1986,6 +1989,13 @@ class MainWindow(QMainWindow):
         box = QMessageBox(QMessageBox.Warning, title, text, QMessageBox.Ok, self)
         box.setTextInteractionFlags(Qt.TextSelectableByMouse | Qt.TextSelectableByKeyboard)
         box.exec()
+
+    def _open_decay(self) -> None:
+        from .decay_dialog import DecayDialog
+
+        dialog = DecayDialog(self, parent=self)
+        self._connect_study(dialog)
+        dialog.exec()
 
     def _open_report_center(self) -> None:
         from .report_center import ReportCenterDialog

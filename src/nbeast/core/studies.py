@@ -116,6 +116,23 @@ STUDY_KINDS: dict[str, StudyKind] = {
                        help="Fuel mass for yield + temperature; 0 = compute from the geometry."),
         ),
     ),
+    "activation": StudyKind(
+        "activation", "Activation & decay heat",
+        "After shutdown: decay heat (Way–Wigner), activity, γ source, and the dominant "
+        "radionuclides vs cooling time (needs the radioactivedecay add-on).",
+        eigenvalue_only=True,
+        fields=(
+            StudyField("mode", "Source", "choice", default="Fission products",
+                       choices=("Fission products", "Material activation"),
+                       help="Spent-fuel fission products, or neutron-activation of the material."),
+            StudyField("power_mw", "Operating power (MW)", "float", default=100.0,
+                       minimum=0.0, maximum=1.0e6, help="Reactor power during operation."),
+            StudyField("flux", "Flux (n/cm²·s)", "float", default=1.0e14,
+                       minimum=0.0, maximum=1.0e18, help="Neutron flux for activation mode."),
+            StudyField("irradiation_days", "Irradiation (days)", "float", default=365.0,
+                       minimum=0.001, maximum=1.0e5),
+        ),
+    ),
 }
 
 
