@@ -211,3 +211,40 @@ def test_excursion_kept_on_reopen_for_bare_template(qapp, tmp_path):
     reopened = MainWindow(run_root=tmp_path, project_dir=tmp_path / "g")
     assert "excursion" in [c.kind for c in reopened.studies.configs()]   # kept
     reopened.close()
+
+
+# ---- what-if sliders: neutral == base, and the plot re-ranges per regime ----
+def test_slider_anchored_maps_endpoints_and_center():
+    from nbeast.gui.excursion_view import _slider_anchored
+
+    assert _slider_anchored(50, 2.0, 5.0, 20.0) == pytest.approx(5.0)    # 50 → base exactly
+    assert _slider_anchored(0, 2.0, 5.0, 20.0) == pytest.approx(2.0)     # 0 → lo
+    assert _slider_anchored(100, 2.0, 5.0, 20.0) == pytest.approx(20.0)  # 100 → hi
+
+
+def test_slider_neutral_reproduces_base(qapp):
+    from nbeast.core import kinetics as K
+    from nbeast.gui.excursion_view import ExcursionView
+
+    base = K.analyze(1.004, K.SYSTEMS["heu"], mass_kg=5.0)   # delayed-super
+    v = ExcursionView()
+    v.set_result(base, system_key="heu", mass_kg=5.0)
+    v._sliders["k"].setValue(100); v._recompute()           # → prompt burst
+    assert v._ex.regime == "prompt"
+    v._sliders["k"].setValue(50); v._recompute()            # back to neutral
+    assert v._ex.regime == base.regime                       # restores the measured run
+    assert v._ex.kinetics.rho_dollars == pytest.approx(base.kinetics.rho_dollars, rel=1e-6)
+
+
+def test_plot_xrange_tracks_data_across_regimes(qapp):
+    from nbeast.core import kinetics as K
+    from nbeast.gui.excursion_view import ExcursionView
+
+    base = K.analyze(1.004, K.SYSTEMS["heu"], mass_kg=5.0)
+    v = ExcursionView()
+    v.set_result(base, system_key="heu", mass_kg=5.0)
+    v._sliders["k"].setValue(100); v._recompute()           # ns-scale prompt burst
+    x0, x1 = v._plot.getViewBox().viewRange()[0]
+    assert x1 > 1.0 and x1 <= v._t_plot.max() * 1.2          # not the stuck [0,1] default
+    peak_t = float(v._t_plot[int(v._p_plot.argmax())])
+    assert x0 <= peak_t <= x1                                # the burst peak is in view

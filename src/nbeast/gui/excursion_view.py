@@ -268,11 +268,13 @@ class ExcursionView(QWidget):
         if not self._base:
             return
         base = self._base
-        k = _slider_geom(self._sliders["k"].value(), max(base["keff"], 1.0) * 0.999,
-                         max(base["keff"], 1.001) * 1.08)
-        mass = _slider_geom(self._sliders["mass"].value(), base["mass"] * 0.5, base["mass"] * 3.0)
-        fb = _slider_geom(self._sliders["feedback"].value(),
-                          base["density_reactivity"] * 0.3, base["density_reactivity"] * 3.0)
+        kb = max(base["keff"], 1.0)
+        k = _slider_anchored(self._sliders["k"].value(), kb * 0.97, kb, kb * 1.08)
+        mass = _slider_anchored(self._sliders["mass"].value(),
+                                base["mass"] * 0.5, base["mass"], base["mass"] * 3.0)
+        fb = _slider_anchored(self._sliders["feedback"].value(),
+                              base["density_reactivity"] * 0.3, base["density_reactivity"],
+                              base["density_reactivity"] * 3.0)
         ex = K.analyze(k, base["system"], mass_kg=mass, beta_eff=base["beta_eff"],
                        generation_time=base["generation_time"], density_reactivity=fb)
         self._ex = ex
@@ -306,7 +308,7 @@ class ExcursionView(QWidget):
             self._plot.setLabel("bottom", f"time ({unit})")
             self._t_plot, self._p_plot = t * scale, np.clip(p, 1e-3, None)
             self._curve.setData(self._t_plot, self._p_plot)
-            self._plot.enableAutoRange()
+            self._focus_ranges()            # explicit x/y range — robust across regimes
             self._marker.setData([], [])
             self._core.set_intensity(0.0)
         else:
@@ -315,6 +317,26 @@ class ExcursionView(QWidget):
             self._marker.setData([], [])
             self._core.set_intensity(0.0)
         self._readout.setText("")
+
+    def _focus_ranges(self) -> None:
+        """Fit the plot to the data every render — pyqtgraph's autorange doesn't reliably
+        re-fit here, and a sharp prompt burst is a spike lost in a wide flat window, so we
+        zoom x onto where the power actually lives (peak ≥ 1e-6) and set the log-y span."""
+        t, p = self._t_plot, self._p_plot
+        peak = float(p.max())
+        sig = np.where(p >= peak * 1.0e-6)[0]
+        if len(sig) >= 2:
+            t0, t1 = float(t[sig[0]]), float(t[sig[-1]])
+        else:
+            t0, t1 = float(t[0]), float(t[-1])
+        pad = 0.06 * (t1 - t0) if t1 > t0 else max(abs(t1), 1.0)
+        self._plot.setXRange(t0 - pad, t1 + pad, padding=0)
+        pmin = float(p[p > 0].min()) if (p > 0).any() else 1e-3
+        ymin = np.log10(max(pmin, peak * 1e-9, 1e-3))
+        ymax = np.log10(max(peak, 1e-2))
+        if ymax <= ymin:
+            ymax = ymin + 1.0
+        self._plot.setYRange(ymin, ymax, padding=0.05)
 
     def _verdict_text(self, ex: K.Excursion) -> str:
         d = ex.kinetics.rho_dollars
@@ -411,6 +433,14 @@ def _slider_geom(v: int, lo: float, hi: float) -> float:
     """0..100 → geometric interpolation lo..hi (50 = geometric midpoint)."""
     frac = v / 100.0
     return float(lo * (hi / lo) ** frac)
+
+
+def _slider_anchored(v: int, lo: float, base: float, hi: float) -> float:
+    """0..100 → geometric interp with 50 anchored exactly at ``base`` (lo at 0, hi at 100),
+    so the neutral position reproduces the measured run and returning to it restores it."""
+    if v <= 50:
+        return float(lo * (base / lo) ** (v / 50.0))
+    return float(base * (hi / base) ** ((v - 50) / 50.0))
 
 
 def _time_unit(span: float):
