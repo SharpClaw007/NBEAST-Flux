@@ -981,6 +981,12 @@ class MainWindow(QMainWindow):
     def _run_excursion_study(self, config) -> None:
         if self.controller.running or self.excursion_controller.running:
             return
+        if self.spec is not None and any(r.key == "moderator" for r in self.spec.material_roles):
+            self._log("Criticality excursion applies to a bare fissile assembly (e.g. Godiva). "
+                      "A moderated infinite lattice like this has no leakage, so uniform "
+                      "expansion doesn't change k∞ — there's no expansion feedback and the "
+                      "point-kinetics burst model isn't valid here.", "warning")
+            return
         system_key, mass, gen = self._excursion_inputs(config)
         radius = self._param_values.get(self._template, {}).get("radius")
         self._excursion_meta = {"system_key": system_key, "mass": mass, "generation_time": gen}
@@ -1035,7 +1041,10 @@ class MainWindow(QMainWindow):
                          "density_reactivity": measured.density_reactivity,
                          "mass_kg": meta["mass"], "system_key": meta["system_key"],
                          **{k: v for k, v in s.items() if isinstance(v, (int, float))}},
-                warnings=list(excursion.warnings),
+                # The Excursion view shows the full model cautions live; keep the persisted
+                # study result concise so the study pane isn't a wall of duplicated text.
+                warnings=([f"{len(excursion.warnings)} model caution(s) — see the Excursion view"]
+                          if excursion.warnings else []),
                 created_utc=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")))
             self._refresh_studies()
             self.study_pane.refresh_result()

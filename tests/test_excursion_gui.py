@@ -147,3 +147,35 @@ def test_reload_excursion_from_saved_result(qapp, tmp_path):
     assert win.tabs.currentWidget() is win.excursion_view
     assert win.excursion_view._t_plot is not None
     win.close()
+
+
+# ---- excursion is bare-metal-only (no expansion feedback in a lattice) ------
+def test_excursion_gated_off_moderated_templates():
+    from nbeast.core import studies
+
+    assert "excursion" in studies.available_kinds(eigenvalue=True, moderated=False)   # Godiva
+    assert "excursion" not in studies.available_kinds(eigenvalue=True, moderated=True)  # pin cell
+
+
+def test_excursion_addable_matches_template(qapp, tmp_path):
+    win = _win(tmp_path)
+    win.set_template("Godiva")           # bare sphere → offered
+    assert "excursion" in [k for k, _ in win.model_tree._addable_kinds]
+    win.set_template("Pin cell")         # moderated lattice → not offered
+    assert "excursion" not in [k for k, _ in win.model_tree._addable_kinds]
+    win.close()
+
+
+def test_run_excursion_refuses_moderated(qapp, tmp_path, monkeypatch):
+    win = _win(tmp_path)
+    win.set_template("Pin cell")
+    started = []
+    monkeypatch.setattr(win.excursion_controller, "start", lambda *a, **k: started.append(1))
+    # even if a stale excursion config existed on a moderated template, running is refused
+    from nbeast.core.studies import StudyConfig
+    win._run_excursion_study(StudyConfig(kind="excursion", name="x", study_id="s1"))
+    assert not started
+    assert "bare fissile" in win.statusBar().currentMessage().lower() or \
+        any("bare fissile" in win.messages.list.item(i).text().lower()
+            for i in range(win.messages.list.count()))
+    win.close()

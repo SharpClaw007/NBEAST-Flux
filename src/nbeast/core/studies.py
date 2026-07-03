@@ -39,6 +39,7 @@ class StudyKind:
     fields: tuple[StudyField, ...] = ()
     eigenvalue_only: bool = True
     needs_moderator: bool = False
+    bare_only: bool = False           # only for bare (leakage-driven) assemblies, not lattices
 
 
 # The registry the GUI enumerates. Quality (batches/particles/seed) is common to every
@@ -107,6 +108,7 @@ STUDY_KINDS: dict[str, StudyKind] = {
         "Time-resolved power excursion: measures k + kinetics (β_eff, feedback) and "
         "solves the burst / ramp vs time (Fuchs–Nordheim point kinetics).",
         eigenvalue_only=True,
+        bare_only=True,               # bare metal only — a lattice has no expansion feedback
         fields=(
             StudyField("system", "Fissile metal", "choice", default="auto",
                        choices=("auto", "HEU", "Pu"),
@@ -205,6 +207,8 @@ def available_kinds(*, eigenvalue: bool, moderated: bool) -> list[str]:
         if spec.eigenvalue_only and not eigenvalue:
             continue
         if spec.needs_moderator and not moderated:
+            continue
+        if spec.bare_only and moderated:          # excursion: no expansion feedback in a lattice
             continue
         out.append(key)
     return out
