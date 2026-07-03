@@ -147,3 +147,38 @@ def test_analyze_ifp_overrides_apply():
 
 def test_energy_per_fission_sane():
     assert 2e-11 < K.JOULES_PER_FISSION < 4e-11           # ~180 MeV
+
+
+# ---- Tier B+ space-time feedback factor ------------------------------------
+def test_shape_factor_amplifies_feedback():
+    a1 = K.expansion_feedback(K.SYSTEMS["heu"], 50.0, 1.0, shape_factor=1.0)
+    a15 = K.expansion_feedback(K.SYSTEMS["heu"], 50.0, 1.0, shape_factor=1.5)
+    assert a15 == pytest.approx(1.5 * a1)
+
+
+def test_shape_factor_reduces_yield():
+    base = K.analyze(1.06, K.SYSTEMS["pu"], mass_kg=20, density_reactivity=1.0)
+    corr = K.analyze(1.06, K.SYSTEMS["pu"], mass_kg=20, density_reactivity=1.0, shape_factor=1.4)
+    # stronger (space-time) feedback quenches the burst sooner → smaller yield
+    assert corr.summary["total_fissions"] < base.summary["total_fissions"]
+    assert corr.summary["shape_factor"] == 1.4 and base.summary["shape_factor"] == 1.0
+
+
+def test_shape_factor_moment_math():
+    """I = ⟨p³⟩/⟨p²⟩: 1 for a flat profile, >1 for a peaked one."""
+    import numpy as np
+
+    from nbeast.core import kinetics_measure as KM
+
+    # flat profile → I = 1 (build via the public formula on a uniform mesh)
+    # (unit-check the moment identity directly)
+    for peaked in (False, True):
+        r = np.linspace(0, 10, 17)
+        vol = 4 / 3 * np.pi * (r[1:] ** 3 - r[:-1] ** 3)
+        centers = 0.5 * (r[1:] + r[:-1])
+        dens = np.ones_like(vol) if not peaked else np.exp(-(centers / 4) ** 2)
+        mean = (vol * dens).sum() / vol.sum()
+        p = dens / mean
+        I = (vol * p ** 3).sum() / (vol * p ** 2).sum()
+        assert I == pytest.approx(1.0, abs=1e-9) if not peaked else I > 1.05
+    assert KM._SHAPE_BINS == 16

@@ -290,10 +290,13 @@ class ExcursionView(QWidget):
         self._set_gauges(ex)
         k = ex.kinetics
         st = "measured" if not from_slider else "what-if"
+        sf = ex.summary.get("shape_factor", 1.0)
+        st_note = (f"   ·   space-time feedback ×{sf:.2f} (Tier B+)"
+                   if sf and abs(sf - 1.0) > 0.02 else "")
         self._kinetics_line.setText(
             f"kinetics ({st}):  β_eff = {k.beta_eff * 1e5:.0f} pcm   ·   "
             f"Λ = {_eng(k.generation_time)}s   ·   feedback dρ/d(density) ≈ "
-            f"{self._base.get('density_reactivity', 0):+.2f}")
+            f"{self._base.get('density_reactivity', 0):+.2f}{st_note}")
         self._warnings.setText("\n".join(f"⚠ {w}" for w in ex.warnings))
         self._scale.set_fissions(ex.summary.get("total_fissions", 0.0))
 

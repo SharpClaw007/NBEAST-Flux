@@ -31,9 +31,10 @@ class MeasuredKinetics:
     keff_prompt: float
     beta_eff: float
     density_reactivity: float        # dρ / d(fractional density change), ~+1 for a bare sphere
-    generation_time: float           # Λ [s] (tabulated-by-spectrum until IFP is wired)
+    generation_time: float           # Λ [s] measured on the k-pass (⟨φ/v⟩/⟨νΣf φ⟩)
     generation_time_measured: bool   # False => tabulated fallback
     passes: int                      # transport passes used
+    shape_factor: float = 1.0        # Tier B+: space-time feedback importance I=⟨p³⟩/⟨p²⟩
 
 
 def _scaled_density_model(model, factor: float):
@@ -50,18 +51,55 @@ def _prompt_model(model):
     return m
 
 
-def with_kinetics_tallies(model):
-    """A copy of ``model`` with the two tallies that measure Λ attached: the whole-
-    geometry ``inverse-velocity`` (∫ φ/v) and ``nu-fission`` (∫ νΣ_f φ) integrals."""
+_SHAPE_BINS = 16
+
+
+def with_kinetics_tallies(model, sphere_radius: float | None = None):
+    """A copy of ``model`` with the tallies the excursion needs attached: the whole-
+    geometry ``inverse-velocity`` + ``nu-fission`` integrals (for Λ), and — when a bare-
+    sphere ``sphere_radius`` is given — a radial ``fission`` profile (for the Tier B+
+    space-time feedback factor)."""
+    import numpy as np
     import openmc
 
     m = copy.deepcopy(model)
+    tallies = list(m.tallies) if m.tallies is not None else []
     t = openmc.Tally(name="kinetics")
     t.scores = ["inverse-velocity", "nu-fission"]
-    tallies = list(m.tallies) if m.tallies is not None else []
     tallies.append(t)
+    if sphere_radius:
+        mesh = openmc.SphericalMesh(r_grid=np.linspace(0.0, sphere_radius, _SHAPE_BINS + 1))
+        prof = openmc.Tally(name="fission_profile")
+        prof.filters = [openmc.MeshFilter(mesh)]
+        prof.scores = ["fission"]
+        tallies.append(prof)
     m.tallies = openmc.Tallies(tallies)
     return m
+
+
+def shape_factor_from_statepoint(statepoint, sphere_radius: float) -> float:
+    """Tier B+ importance factor I = ⟨p³⟩/⟨p²⟩ from the radial fission profile p(r)
+    (volume-weighted, normalized to mean 1). I > 1 means energy deposits where the
+    reactivity worth is highest, so the real feedback exceeds the uniform estimate.
+    Returns 1.0 (no correction) if the profile is unavailable."""
+    import numpy as np
+    import openmc
+
+    try:
+        with openmc.StatePoint(str(statepoint)) as sp:
+            F = sp.get_tally(name="fission_profile").get_values(scores=["fission"]).flatten()
+        edges = np.linspace(0.0, sphere_radius, len(F) + 1)
+        vol = 4.0 / 3.0 * np.pi * (edges[1:] ** 3 - edges[:-1] ** 3)
+        density = np.where(vol > 0, F / vol, 0.0)
+        mean = F.sum() / vol.sum()
+        if mean <= 0:
+            return 1.0
+        p = density / mean
+        p2 = (vol * p ** 2).sum() / vol.sum()
+        p3 = (vol * p ** 3).sum() / vol.sum()
+        return float(p3 / p2) if p2 > 0 else 1.0
+    except Exception:  # noqa: BLE001
+        return 1.0
 
 
 def generation_time_from_statepoint(statepoint) -> float | None:
@@ -78,18 +116,21 @@ def generation_time_from_statepoint(statepoint) -> float | None:
     return inv_v / nu_f if nu_f > 0 else None
 
 
-def measure(base_model, run, *, generation_time: float,
-            density_step: float = 0.01) -> MeasuredKinetics:
+def measure(base_model, run, *, generation_time: float, density_step: float = 0.01,
+            sphere_radius: float | None = None) -> MeasuredKinetics:
     """Run the passes and return measured kinetics parameters. ``run(model)`` returns a
     result with ``.keff`` and ``.statepoint`` (an ``nbeast.core.runner.RunResult``).
 
-    Passes: (1) k + Λ tallies, (2) k_prompt for β_eff, (3) k at −``density_step`` for the
-    feedback. ``generation_time`` is the spectrum-tabulated Λ fallback used only if the
-    tally-based measurement is unavailable."""
-    base = run(with_kinetics_tallies(base_model))
+    Passes: (1) k + Λ + fission-profile tallies, (2) k_prompt for β_eff, (3) k at
+    −``density_step`` for the feedback. ``generation_time`` is the spectrum-tabulated Λ
+    fallback; ``sphere_radius`` (bare sphere) enables the Tier B+ space-time feedback
+    factor — all measured on the *same three passes* (no extra transport)."""
+    base = run(with_kinetics_tallies(base_model, sphere_radius))
     k = float(base.keff)
-    measured_lambda = generation_time_from_statepoint(getattr(base, "statepoint", None))
+    sp = getattr(base, "statepoint", None)
+    measured_lambda = generation_time_from_statepoint(sp)
     gen = measured_lambda if measured_lambda and measured_lambda > 0 else generation_time
+    shape_factor = shape_factor_from_statepoint(sp, sphere_radius) if sphere_radius else 1.0
 
     k_prompt = float(run(_prompt_model(base_model)).keff)
     beta_eff = (k - k_prompt) / k
@@ -102,7 +143,8 @@ def measure(base_model, run, *, generation_time: float,
     return MeasuredKinetics(
         keff=k, keff_prompt=k_prompt, beta_eff=beta_eff,
         density_reactivity=density_reactivity, generation_time=gen,
-        generation_time_measured=bool(measured_lambda and measured_lambda > 0), passes=3)
+        generation_time_measured=bool(measured_lambda and measured_lambda > 0), passes=3,
+        shape_factor=shape_factor)
 
 
 # Spectrum-tabulated Λ fallbacks [s]: fast metal ~ns, thermal reactor ~tens of µs.

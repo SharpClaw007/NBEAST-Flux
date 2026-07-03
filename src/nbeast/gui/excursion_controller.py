@@ -22,12 +22,14 @@ class _Worker(QObject):
     finished = Signal(object)      # (Excursion, MeasuredKinetics)
     failed = Signal(str)
 
-    def __init__(self, base_model, system_key, mass_kg, generation_time, run_root, cross_sections):
+    def __init__(self, base_model, system_key, mass_kg, generation_time, sphere_radius,
+                 run_root, cross_sections):
         super().__init__()
         self._base_model = base_model
         self._system_key = system_key
         self._mass_kg = mass_kg
         self._generation_time = generation_time
+        self._sphere_radius = sphere_radius
         self._run_root = Path(run_root)
         self._cross_sections = cross_sections
         self._runner: Runner | None = None
@@ -53,12 +55,14 @@ class _Worker(QObject):
                     raise RuntimeError("cancelled")
                 return res
 
-            mk = KM.measure(self._base_model, run, generation_time=self._generation_time)
+            mk = KM.measure(self._base_model, run, generation_time=self._generation_time,
+                            sphere_radius=self._sphere_radius)
             self.progress.emit("Solving kinetics…")
             system = K.SYSTEMS[self._system_key]
             ex = K.analyze(mk.keff, system, mass_kg=self._mass_kg, beta_eff=mk.beta_eff,
                            generation_time=mk.generation_time,
-                           density_reactivity=mk.density_reactivity)
+                           density_reactivity=mk.density_reactivity,
+                           shape_factor=mk.shape_factor)
             self.finished.emit((ex, mk))
         except Exception as exc:  # noqa: BLE001
             self.failed.emit(str(exc))
@@ -85,12 +89,12 @@ class ExcursionController(QObject):
         return self._thread is not None
 
     def start(self, base_model, *, system_key: str, mass_kg: float, generation_time: float,
-              run_root: str | Path) -> None:
+              sphere_radius: float | None = None, run_root: str | Path) -> None:
         if self.running:
             return
         self._thread = QThread()
         self._worker = _Worker(base_model, system_key, mass_kg, generation_time,
-                               run_root, self._cross_sections)
+                               sphere_radius, run_root, self._cross_sections)
         self._worker.moveToThread(self._thread)
         self._thread.started.connect(self._worker.run)
         self._worker.progress.connect(self.progress)

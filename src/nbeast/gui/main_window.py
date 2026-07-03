@@ -934,7 +934,8 @@ class MainWindow(QMainWindow):
         try:
             ex = kin.analyze(sc["keff"], kin.SYSTEMS[sc["system_key"]], mass_kg=sc["mass_kg"],
                              beta_eff=sc["beta_eff"], generation_time=sc["generation_time"],
-                             density_reactivity=sc["density_reactivity"])
+                             density_reactivity=sc["density_reactivity"],
+                             shape_factor=sc.get("shape_factor", 1.0))
         except Exception as exc:  # noqa: BLE001
             self._log(f"Could not rebuild excursion: {exc}", "error")
             return
@@ -978,6 +979,7 @@ class MainWindow(QMainWindow):
         if self.controller.running or self.excursion_controller.running:
             return
         system_key, mass, gen = self._excursion_inputs(config)
+        radius = self._param_values.get(self._template, {}).get("radius")
         self._excursion_meta = {"system_key": system_key, "mass": mass, "generation_time": gen}
         model = self._build_base_model(
             self.batches_spin.value(), self.particles_spin.value(),
@@ -990,7 +992,7 @@ class MainWindow(QMainWindow):
                   "running 3 transport passes (k, prompt-k, perturbed density)…")
         self.excursion_controller.start(
             model, system_key=system_key, mass_kg=mass, generation_time=gen,
-            run_root=self._run_root / "excursion")
+            sphere_radius=radius, run_root=self._run_root / "excursion")
 
     def _on_excursion_progress(self, message: str) -> None:
         self._log(message)

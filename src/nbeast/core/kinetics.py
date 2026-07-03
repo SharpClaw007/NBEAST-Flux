@@ -193,18 +193,21 @@ class PowerHistory:
 # Feedback: reactivity lost per joule of fission energy, from thermal expansion.
 # ---------------------------------------------------------------------------
 def expansion_feedback(system: SystemKinetics, mass_kg: float,
-                       density_reactivity: float | None = None) -> float:
+                       density_reactivity: float | None = None,
+                       shape_factor: float = 1.0) -> float:
     """α = −dρ/dE  [1/J]: reactivity lost per joule deposited, via adiabatic heating →
     thermal expansion → density drop → reactivity drop. Chain rule:
 
         dρ/dE = (dρ / d(δρ_dens/ρ_dens)) · (d(δρ_dens/ρ_dens)/dT) · (dT/dE)
               =  density_reactivity        · (−3·α_L)              · (1/(m·c_p))
 
-    (uniform isotropic expansion → fractional density change = −3·α_L·ΔT)."""
+    (uniform isotropic expansion → fractional density change = −3·α_L·ΔT). ``shape_factor``
+    (Tier B+, ≥1) scales the *uniform* coefficient up for the space-time effect that energy
+    deposits where the reactivity worth is highest."""
     dr = system.density_reactivity if density_reactivity is None else density_reactivity
     dT_dE = 1.0 / (mass_kg * system.heat_capacity)
     ddens_dT = -3.0 * system.lin_expansion
-    return -(dr * ddens_dT * dT_dE)          # positive: reactivity falls as E rises
+    return -(dr * ddens_dT * dT_dE) * shape_factor    # positive: reactivity falls as E rises
 
 
 # ---------------------------------------------------------------------------
@@ -308,7 +311,8 @@ class Excursion:
 
 def analyze(keff: float, system: SystemKinetics, *, mass_kg: float,
             density_reactivity: float | None = None,
-            beta_eff: float | None = None, generation_time: float | None = None) -> Excursion:
+            beta_eff: float | None = None, generation_time: float | None = None,
+            shape_factor: float = 1.0) -> Excursion:
     """End-to-end Tier A+B: from k and a material to a time-resolved excursion.
 
     ``beta_eff`` / ``generation_time`` override the tabulated values (pass the OpenMC IFP
@@ -346,8 +350,8 @@ def analyze(keff: float, system: SystemKinetics, *, mass_kg: float,
                     "neutron timescale — controllable, no prompt burst.",
         })
 
-    # Prompt supercritical → burst. Derive feedback + solve.
-    alpha_E = expansion_feedback(sysk, mass_kg, density_reactivity)
+    # Prompt supercritical → burst. Derive feedback (with the Tier B+ space-time factor).
+    alpha_E = expansion_feedback(sysk, mass_kg, density_reactivity, shape_factor=shape_factor)
     if alpha_E <= 0:
         # A measured dρ/d(density) ≤ 0 (statistical noise, or a genuinely feedback-free
         # config) has no self-limiting burst — fall back to the tabulated coefficient so
@@ -387,6 +391,7 @@ def analyze(keff: float, system: SystemKinetics, *, mass_kg: float,
         "temperature_rise_k": burst.temperature_rise_k,
         "peak_temperature_k": peak_temp,
         "feedback_alpha_per_j": alpha_E,
+        "shape_factor": shape_factor,
     })
 
 
