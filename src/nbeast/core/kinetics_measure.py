@@ -10,9 +10,10 @@ so a "criticality excursion" study is honest rather than tabulated:
   * **feedback — density perturbation.** Re-run at a slightly reduced density and measure
     dρ/d(density): the reactivity a uniform expansion costs, which drives the burst
     quench. (density down → reactivity down → a positive coefficient.)
-  * **Λ (generation time)** only sets the burst *timescale*, not the yield (Fuchs–Nordheim
-    energy = 2ρₚ/α is Λ-independent), so it is taken from a spectrum-appropriate tabulated
-    value for now (IFP measurement is a future refinement) and clearly labelled as such.
+  * **Λ — generation time**, measured on the k-pass by tallying Λ = ⟨(1/v)φ⟩ / ⟨νΣ_f φ⟩
+    (an ``inverse-velocity`` score over a ``nu-fission`` score). This flux-weighted
+    generation time is exact for the fundamental mode; adjoint (IFP) weighting is a
+    refinement that matters mainly for strongly-reflected/heterogeneous systems.
 
 ``run_k(model) -> keff`` is injected so this stays independent of how a run is launched
 (the GUI passes its threaded controller; tests pass a direct Runner).
@@ -49,25 +50,59 @@ def _prompt_model(model):
     return m
 
 
-def measure(base_model, run_k, *, generation_time: float,
-            density_step: float = 0.01) -> MeasuredKinetics:
-    """Run the passes and return measured kinetics parameters.
+def with_kinetics_tallies(model):
+    """A copy of ``model`` with the two tallies that measure Λ attached: the whole-
+    geometry ``inverse-velocity`` (∫ φ/v) and ``nu-fission`` (∫ νΣ_f φ) integrals."""
+    import openmc
 
-    Passes: (1) k, (2) k_prompt for β_eff, (3) k at −``density_step`` for the feedback.
-    ``generation_time`` is the spectrum-tabulated Λ fallback (see module docstring)."""
-    k = float(run_k(base_model))
-    k_prompt = float(run_k(_prompt_model(base_model)))
+    m = copy.deepcopy(model)
+    t = openmc.Tally(name="kinetics")
+    t.scores = ["inverse-velocity", "nu-fission"]
+    tallies = list(m.tallies) if m.tallies is not None else []
+    tallies.append(t)
+    m.tallies = openmc.Tallies(tallies)
+    return m
+
+
+def generation_time_from_statepoint(statepoint) -> float | None:
+    """Λ = ⟨(1/v)φ⟩ / ⟨νΣ_f φ⟩ from the kinetics tally, or None if unavailable."""
+    import openmc
+
+    try:
+        with openmc.StatePoint(str(statepoint)) as sp:
+            tally = sp.get_tally(name="kinetics")
+            inv_v = float(tally.get_values(scores=["inverse-velocity"]).sum())
+            nu_f = float(tally.get_values(scores=["nu-fission"]).sum())
+    except Exception:  # noqa: BLE001
+        return None
+    return inv_v / nu_f if nu_f > 0 else None
+
+
+def measure(base_model, run, *, generation_time: float,
+            density_step: float = 0.01) -> MeasuredKinetics:
+    """Run the passes and return measured kinetics parameters. ``run(model)`` returns a
+    result with ``.keff`` and ``.statepoint`` (an ``nbeast.core.runner.RunResult``).
+
+    Passes: (1) k + Λ tallies, (2) k_prompt for β_eff, (3) k at −``density_step`` for the
+    feedback. ``generation_time`` is the spectrum-tabulated Λ fallback used only if the
+    tally-based measurement is unavailable."""
+    base = run(with_kinetics_tallies(base_model))
+    k = float(base.keff)
+    measured_lambda = generation_time_from_statepoint(getattr(base, "statepoint", None))
+    gen = measured_lambda if measured_lambda and measured_lambda > 0 else generation_time
+
+    k_prompt = float(run(_prompt_model(base_model)).keff)
     beta_eff = (k - k_prompt) / k
 
-    k_lo = float(run_k(_scaled_density_model(base_model, 1.0 - density_step)))
+    k_lo = float(run(_scaled_density_model(base_model, 1.0 - density_step)).keff)
     # density fell by `density_step`; reactivity fell too → positive dρ/d(density fraction)
     rho, rho_lo = (k - 1.0) / k, (k_lo - 1.0) / k_lo
     density_reactivity = (rho - rho_lo) / density_step
 
     return MeasuredKinetics(
         keff=k, keff_prompt=k_prompt, beta_eff=beta_eff,
-        density_reactivity=density_reactivity, generation_time=generation_time,
-        generation_time_measured=False, passes=3)
+        density_reactivity=density_reactivity, generation_time=gen,
+        generation_time_measured=bool(measured_lambda and measured_lambda > 0), passes=3)
 
 
 # Spectrum-tabulated Λ fallbacks [s]: fast metal ~ns, thermal reactor ~tens of µs.

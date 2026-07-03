@@ -185,6 +185,12 @@ class ExcursionView(QWidget):
             self._gauge_row.addWidget(g)
         root.addLayout(self._gauge_row)
 
+        # measured kinetics inputs (β_eff, Λ, feedback) — shows they're first-principles
+        self._kinetics_line = QLabel("")
+        self._kinetics_line.setStyleSheet("color:#6b7683;font-size:11px;")
+        make_selectable(self._kinetics_line)
+        root.addWidget(self._kinetics_line)
+
         # -- hero plot --
         pg.setConfigOptions(antialias=True, background=None, foreground="#333")
         self._plot = pg.PlotWidget()
@@ -282,6 +288,12 @@ class ExcursionView(QWidget):
         self._verdict.setText(self._verdict_text(ex))
         self._verdict.setStyleSheet(f"color:{color};")
         self._set_gauges(ex)
+        k = ex.kinetics
+        st = "measured" if not from_slider else "what-if"
+        self._kinetics_line.setText(
+            f"kinetics ({st}):  β_eff = {k.beta_eff * 1e5:.0f} pcm   ·   "
+            f"Λ = {_eng(k.generation_time)}s   ·   feedback dρ/d(density) ≈ "
+            f"{self._base.get('density_reactivity', 0):+.2f}")
         self._warnings.setText("\n".join(f"⚠ {w}" for w in ex.warnings))
         self._scale.set_fissions(ex.summary.get("total_fissions", 0.0))
 

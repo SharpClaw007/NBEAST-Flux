@@ -15,6 +15,13 @@ from nbeast.core.kinetics_measure import (
 )
 
 
+class _R:
+    """Minimal RunResult-like object for mocking measure()'s run()."""
+    def __init__(self, keff, statepoint=None):
+        self.keff = keff
+        self.statepoint = statepoint
+
+
 def _base():
     m = benchmarks.godiva(radius=8.7)
     m.settings.batches = 30
@@ -39,14 +46,14 @@ def test_scaled_density_model_scales_all_materials():
 def test_measure_estimators():
     base = _base()
 
-    def run_k(model):
+    def run(model):
         if model.settings.create_delayed_neutrons is False:
-            return 1.040                                    # prompt (delayed off)
+            return _R(1.040)                                # prompt (delayed off)
         if model.materials[0].density < base.materials[0].density * 0.999:
-            return 1.045                                    # reduced density → lower k
-        return 1.050                                        # base
+            return _R(1.045)                                # reduced density → lower k
+        return _R(1.050)                                    # base
 
-    mk = measure(base, run_k, generation_time=6e-9, density_step=0.01)
+    mk = measure(base, run, generation_time=6e-9, density_step=0.01)
     assert isinstance(mk, MeasuredKinetics)
     assert mk.keff == 1.050 and mk.keff_prompt == 1.040
     assert mk.beta_eff == pytest.approx((1.050 - 1.040) / 1.050)
@@ -67,14 +74,14 @@ def test_measured_params_feed_analyze():
 
     base = _base()
 
-    def run_k(m):
+    def run(m):
         if m.settings.create_delayed_neutrons is False:
-            return 1.04
+            return _R(1.04)
         if m.materials[0].density < base.materials[0].density * 0.999:
-            return 1.045                                    # density down → k down (feedback)
-        return 1.05
+            return _R(1.045)                                # density down → k down (feedback)
+        return _R(1.05)
 
-    mk = measure(base, run_k, generation_time=6e-9)
+    mk = measure(base, run, generation_time=6e-9)
     ex = K.analyze(mk.keff, K.SYSTEMS["heu"], mass_kg=60.0, beta_eff=mk.beta_eff,
                    generation_time=mk.generation_time, density_reactivity=mk.density_reactivity)
     assert ex.kinetics.beta_eff == pytest.approx(mk.beta_eff)

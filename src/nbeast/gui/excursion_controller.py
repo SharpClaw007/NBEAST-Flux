@@ -38,11 +38,12 @@ class _Worker(QObject):
         try:
             n = {"i": 0}
 
-            def run_k(model):
+            def run(model):
                 if self._cancelled:
                     raise RuntimeError("cancelled")
                 n["i"] += 1
-                labels = {1: "k-effective", 2: "prompt-k (β_eff)", 3: "perturbed density (feedback)"}
+                labels = {1: "k + Λ (generation time)", 2: "prompt-k (β_eff)",
+                          3: "perturbed density (feedback)"}
                 self.progress.emit(f"Transport pass {n['i']}/3 — {labels.get(n['i'], '')}…")
                 self._runner = Runner(cross_sections=self._cross_sections)
                 res = self._runner.run(model, self._run_root / f"pass{n['i']}")
@@ -50,9 +51,9 @@ class _Worker(QObject):
                     raise RuntimeError(res.error)
                 if res.cancelled or res.keff is None:
                     raise RuntimeError("cancelled")
-                return res.keff
+                return res
 
-            mk = KM.measure(self._base_model, run_k, generation_time=self._generation_time)
+            mk = KM.measure(self._base_model, run, generation_time=self._generation_time)
             self.progress.emit("Solving kinetics…")
             system = K.SYSTEMS[self._system_key]
             ex = K.analyze(mk.keff, system, mass_kg=self._mass_kg, beta_eff=mk.beta_eff,
