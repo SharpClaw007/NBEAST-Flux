@@ -37,6 +37,7 @@ class ModelBuilderTree(QTreeWidget):
     studyRenameRequested = Signal(str)          # study id
     studyDuplicateRequested = Signal(str)       # study id
     studyDeleteRequested = Signal(str)          # study id
+    studyExportScriptRequested = Signal(str)    # study id
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -206,12 +207,16 @@ class ModelBuilderTree(QTreeWidget):
             menu = QMenu(self)
             rename = menu.addAction("Rename…")
             duplicate = menu.addAction("Duplicate")
+            export = menu.addAction("Export as script…")
+            menu.addSeparator()
             delete = menu.addAction("Delete")
             chosen = menu.exec(global_pos)
             if chosen is rename:
                 self.studyRenameRequested.emit(k[1])
             elif chosen is duplicate:
                 self.studyDuplicateRequested.emit(k[1])
+            elif chosen is export:
+                self.studyExportScriptRequested.emit(k[1])
             elif chosen is delete:
                 self.studyDeleteRequested.emit(k[1])
             return

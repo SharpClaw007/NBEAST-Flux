@@ -409,6 +409,7 @@ class MainWindow(QMainWindow):
         self.model_tree.studyRenameRequested.connect(self._rename_study)
         self.model_tree.studyDuplicateRequested.connect(self._duplicate_study)
         self.model_tree.studyDeleteRequested.connect(self._delete_study)
+        self.model_tree.studyExportScriptRequested.connect(self._export_study_script)
 
         # -- middle: settings pane (header + a stack: property editors | study pane) --
         from PySide6.QtWidgets import QStackedWidget
@@ -908,6 +909,27 @@ class MainWindow(QMainWindow):
         self.studies.delete(study_id)
         self._refresh_studies()
 
+    def _export_study_script(self, study_id: str) -> None:
+        """Write a standalone nbeast.core script that reproduces the study headlessly."""
+        from PySide6.QtWidgets import QFileDialog
+
+        config = self.studies.get(study_id)
+        if config is None:
+            return
+        script = config.to_script(
+            template=self._template,
+            params=dict(self._param_values.get(self._template, {})),
+            materials=dict(self._material_values.get(self._template, {})),
+            cross_sections=self._cross_sections)
+        default = f"{(config.name or config.kind).replace(' ', '_')}.py"
+        path, _ = QFileDialog.getSaveFileName(self, "Export study as script", default,
+                                              "Python scripts (*.py)")
+        if not path:
+            return
+        Path(path).write_text(script)
+        self._log(f"Exported study '{config.name}' → {path} "
+                  "(run it headlessly with only nbeast.core; see docs/api.md).")
+
     def _run_study(self, study_id: str) -> None:
         config = self.studies.get(study_id)
         if config is None:
@@ -1122,7 +1144,29 @@ class MainWindow(QMainWindow):
         self._batches_editor = spin(1, "Batches", self.batches_spin, 10, 100_000)
         self._particles_editor = spin(2, "Particles/batch", self.particles_spin,
                                       100, 10_000_000, step=1000)
-        spin(3, "Seed", self.seed_spin, 1, 2_147_483_647)
+        # Seed row with a 🎲 button: a fixed seed is reproducible, but two runs with the
+        # SAME config+seed are the same realization — averaging/comparing them is not a
+        # statistical comparison. 🎲 draws a new seed for an independent run.
+        from PySide6.QtWidgets import QHBoxLayout, QWidget
+
+        self.properties.setItem(3, 0, QTableWidgetItem("Seed"))
+        seed_box = QWidget()
+        row = QHBoxLayout(seed_box)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(4)
+        seed_editor = QSpinBox()
+        seed_editor.setRange(1, 2_147_483_647)
+        seed_editor.setValue(self.seed_spin.value())
+        seed_editor.valueChanged.connect(self.seed_spin.setValue)
+        self.seed_spin.valueChanged.connect(seed_editor.setValue)   # follow 🎲 / other edits
+        dice = QPushButton("🎲")
+        dice.setFixedWidth(34)
+        dice.setToolTip("New random seed — an independent realization (needed to average or "
+                        "statistically compare runs of the same configuration)")
+        dice.clicked.connect(self._new_seed)
+        row.addWidget(seed_editor, 1)
+        row.addWidget(dice)
+        self.properties.setCellWidget(3, 1, seed_box)
 
         # Normalization: 0 keeps result maps relative (per source neutron); a positive
         # value gives absolute units. Eigenvalue runs take a reactor power; fixed-source
@@ -1344,9 +1388,31 @@ class MainWindow(QMainWindow):
         self.stop_action.setEnabled(True)
         self._log(f"Run started — {self._template}, {self.batches_spin.value()} batches × "
                   f"{self.particles_spin.value()} particles (seed {self.seed_spin.value()})")
+        if self._identical_archived_run():
+            self._log("Note: an archived run has this exact configuration and seed — it is "
+                      "the same realization, so Δk against it is not a statistical result. "
+                      "Click 🎲 (Settings ▸ Seed) for an independent run.", "warning")
         self.statusBar().showMessage("Running…")
         self._current_run_dir = self._run_root / "current"
         self.controller.start(model, self._current_run_dir)
+
+    def _new_seed(self) -> None:
+        """Draw a fresh seed for an independent realization (uncorrelated statistics)."""
+        import secrets
+
+        self.seed_spin.setValue(secrets.randbelow(2_147_483_646) + 1)
+
+    def _identical_archived_run(self) -> bool:
+        """True if an archived run has the same template + parameters + quality + seed."""
+        params = self._param_values.get(self._template, {})
+        for rec in getattr(self.project, "runs", []):
+            if (getattr(rec, "template", None) == self._template
+                    and getattr(rec, "seed", None) == self.seed_spin.value()
+                    and getattr(rec, "batches", None) == self.batches_spin.value()
+                    and getattr(rec, "particles", None) == self.particles_spin.value()
+                    and dict(getattr(rec, "parameters", {})) == dict(params)):
+                return True
+        return False
 
     def _log(self, text: str, level: str = "info") -> None:
         """Mirror a message to the messages strip (persistent) + status bar (transient)."""

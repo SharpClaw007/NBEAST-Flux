@@ -49,11 +49,29 @@ class CompareDialog(QDialog):
         header.setTextFormat(pg.QtCore.Qt.RichText)
         layout.addWidget(header)
 
+        if self._same_realization(record_a, record_b):
+            warn = QLabel(
+                "⚠ These two runs share the same configuration <i>and</i> seed — they are "
+                "the same realization. Their Δk is round-off, not a statistical comparison. "
+                "Re-run one with a new seed (🎲) for an independent result.")
+            warn.setWordWrap(True)
+            warn.setStyleSheet("color:#a15c00;")
+            layout.addWidget(warn)
+
         layout.addWidget(QLabel("Parameter diff (changed first):"))
         layout.addWidget(self._build_param_table(data["params"]))
 
         layout.addWidget(QLabel("Flux spectra (per lethargy):"))
         layout.addWidget(self._build_spectrum_plot(record_a, record_b))
+
+    @staticmethod
+    def _same_realization(a, b) -> bool:
+        """Same template + parameters + seed + quality → identical realization, so their
+        Δk is not a statistical comparison."""
+        keys = ("template", "seed", "batches", "particles")
+        if any(getattr(a, k, None) != getattr(b, k, object()) for k in keys):
+            return False
+        return dict(getattr(a, "parameters", {})) == dict(getattr(b, "parameters", {}))
 
         buttons = QDialogButtonBox(QDialogButtonBox.Close)
         buttons.rejected.connect(self.reject)
