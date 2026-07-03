@@ -358,6 +358,138 @@ proof" layer landed end to end and is validated against a real Godiva run (54 te
 **Done when:** a researcher can run a **converged, uncertainty-quantified, reproducible** case;
 **save / compare / sweep** it; **export the raw tally data**; and **cite NBEAST by DOI**.
 
+### Phase 9 (v4) — Hardening: positioning, verification, scriptability, toolchain
+
+Source: the **2026-07-03 critical review** (tool-landscape + scientific-software-paradigm
+audit; complements the physics audit in `criticisms.md`). Theme: the tool's *internal*
+quality now outruns its *external* credibility machinery — claims are asserted rather than
+argued, the validation table is hand-pasted, the strongest paradigm answer (a scriptable
+core) is undocumented, and the custom toolchain rebuilds from unpinned sources. Ordered by
+leverage; **commit + push after each tier** (the Phase 7 cadence).
+
+**Explicitly out of scope for this phase:** external outreach (recruiting users/reviewers);
+Windows port; macOS signing/notarization + Zenodo/JOSS submission (account-gated, user-only,
+already tracked above).
+
+**Tier 1 — Claims & positioning (cheap; a guaranteed JOSS-review blocker as written).**
+The Statement of Need (`paper/paper.md`, "there has not been a polished, end-to-end,
+open-source GUI") names no prior art and cites nothing; the README's "novel part" section
+has the same problem. Known landscape to engage, with the differentiation to argue:
+- **openmc-plotter** (openmc-dev/plotter) — official viewer; visualization only, no model
+  building or run control. NBEAST is broader end-to-end.
+- **ERSN-OpenMC / ERSN-OpenMC-Py** (+ its 2015 ScienceDirect paper) — direct prior art:
+  an input-prep GUI for OpenMC. Differentiate on: live streaming runs, persistent studies,
+  validation-as-regression-tests, offline packaging, uncertainty-first UI. Note the Java
+  version's abandonment honestly (it is also the cautionary tale for this category).
+- **Jupyter ecosystem** (OpenMC Python API, neutronics-workshop) — the real incumbent for
+  teaching; argue GUI value (zero-setup, live feedback, freshness/trust layer) rather than
+  pretending it doesn't exist.
+- **License-gated workbenches** (SCALE/Fulcrum, MCNP/VisEd, NEAMS Workbench) — the
+  free/offline/no-paperwork position is NBEAST's strongest claim; state it against these.
+Work items: rewrite the paper's Statement of Need comparatively; add the citations to
+`paper/paper.bib`; reframe the honest claim as *"first workbench-grade, offline-packaged
+open-source GUI"* not *"first GUI"*; temper README "the novel part" to "closes a current
+upstream packaging gap (upstreaming planned — Tier 4)"; add a README **Limitations**
+line (no Windows; CAD is macOS-arm64-only).
+**Done when:** every novelty claim in `paper/` and `README.md` names the nearest prior art
+and states the differentiator, with citations.
+
+**Tier 2 — Validation as machinery, not prose.** Today `docs/validation.md`'s headline
+numbers are a one-off manual paste; the pytest bands are far looser (pin cell 1.401–1.425
+at 80×2000 vs the doc's 1.41303 ± 0.00086 at 150×10000); and the three published-experiment
+anchors (Jezebel, LEU-COMP-THERM-001, Mosteller) **skip in CI** because `spikes/fetch_data.py`
+carries no Pu/Ga/Al/B. The doc can silently go stale while CI stays green.
+- **Single source of truth for reference values.** Move every published benchmark value +
+  uncertainty + acceptance band into constants in `core/benchmarks.py` (e.g. `REFERENCES`).
+  Both consumers derive from it: the regeneration script asserts doc-quality agreement; the
+  pytest regression tests apply a documented CI-statistics widening factor — no more
+  independently-drifting numbers.
+- **`scripts/regenerate_validation.py`** — runs the full suite at the doc's stated quality
+  (fixed seeds), regenerates the Results table in `docs/validation.md` from a template, and
+  exits nonzero on any band violation. The doc becomes an artifact, not an assertion.
+- **Scheduled full-data CI job** (`.github/workflows/validation.yml`: weekly cron +
+  `workflow_dispatch`) — downloads the extended nuclide set (Pu, Ga, Al, B, Xe-135, Sm-149)
+  via the existing downloader, then runs the data-gated benchmarks + poisons tests that
+  ordinary CI skips. Uploads the regenerated table as an artifact; fails on drift. The
+  ICSBEP anchors finally run *automatically, somewhere*.
+- **Release workflow runs tests.** `release.yml` currently builds installers with zero
+  tests; add (a) the pytest suite as a gate before building, (b) an automated installer
+  smoke (install to prefix → import → bundled-data Godiva → k≈1.0), automating the manual
+  step in `packaging/RELEASE.md`.
+- **Coverage visibility** (report-only, no gate): `pytest-cov` in `ci.yml`, artifact upload.
+**Done when:** `docs/validation.md` is machine-regenerated; doc and tests share one
+reference table; Jezebel/LCT/Mosteller run on a schedule in CI; a release cannot build from
+a red suite.
+
+**Tier 3 — Scriptability: own the API, export the studies.** `nbeast.core` is genuinely
+Qt-free and already how `validation.md` reproduces results — but the only packaged entry
+point is the GUI, no API is documented, and Studies persist as internal JSON. The GUI-first
+liability becomes the differentiator ("GUI *and* script, same engine") for the cost of docs
+plus one exporter.
+- **`docs/api.md`** — the supported `nbeast.core` surface: quickstart (build template → run
+  → `Results` with uncertainties → export deck), the module map, and a stability note
+  (public = `core/__init__.py` exports; audit/complete its `__all__`).
+- **Studies → runnable scripts.** `StudyConfig.to_script()` in `core/studies.py`: emit a
+  standalone Python script (imports only `nbeast.core`) reproducing the study — sweep,
+  criticality search, moderation curve, poisons, k-eff. Wire **"Export as script…"** into
+  the study tree context menu and the Report Center. Test: round-trip one exported sweep
+  headlessly at low quality; central values within σ.
+- **Seed ergonomics** (the correlated-runs footgun): keep the reproducible fixed default,
+  but add a one-click **"new seed"** (🎲) next to the seed spin; when a run starts with a
+  config+seed identical to an archived run, surface an info note ("identical realization —
+  randomize the seed for an independent run"); the comparison dialog warns that Δk between
+  same-seed runs is not a statistical comparison.
+**Done when:** a user can reproduce any GUI study headlessly from an exported script using
+only the documented API, and cannot accidentally average correlated runs unwarned.
+
+**Tier 4 — Toolchain & data de-risking.** The arm64 build chain is scripted but rebuilds
+from moving targets, and data provenance is label-only.
+- **Pin the feedstock**: `build_openmc_arm64.sh` / `build_openmc_dagmc_arm64.sh` clone
+  `conda-forge/openmc-feedstock` at `--depth 1` HEAD — introduce a pinned `FEEDSTOCK_REF`
+  (env-overridable), record the SHA into the built channel's README and the run provenance.
+- **Stop skipping build tests**: drop `--test skip` (rattler-build) and run package tests
+  in the conda-build stages; a chain this custom needs its own gates.
+- **Portable build scripts**: remove hard-coded `$HOME/miniforge3` paths (respect
+  `$CONDA_PREFIX`/parameterize) so the builds run on a runner, not just this machine.
+- **Data attribution + integrity**: add `data/NOTICE` (ENDF/B-VIII.0 via NNDC/BNL,
+  ENDF/B-VII.1 S(α,β), redistribution terms/attribution) shipped by the installer and
+  linked from the README; extend `core/provenance.py` beyond the directory-name label with
+  a **content hash** (cross_sections.xml + file manifest) so two libraries in same-named
+  dirs are distinguishable.
+- **Repo hygiene**: purge the stale `NBEAST-0.0.1-MacOSX-x86_64.sh` (Rosetta-era, CI no
+  longer produces it) from `packaging/dist/` and ensure `dist/` artifacts stay untracked;
+  align `pyproject.toml` `requires-python>=3.11` with the hard `python=3.12` pin everywhere.
+- **Upstream the gap away**: open the conda-forge `openmc-feedstock` osx-arm64 PR/issue
+  carrying our variant + Homebrew-guard patch, and the MOAB/pymoab arm64 issue. Deleting
+  our own novelty claim is the correct long-term move — the maintenance burden goes with it.
+**Done when:** the chain rebuilds from pinned SHAs with tests on, on any Apple Silicon
+machine; bundled data carries a notice and a provenance hash; upstream PRs are open.
+
+**Tier 5 — Engine/GUI boundary + test depth.** `MainWindow` (2271 lines) has absorbed
+physics policy, and a few subsystems are only smoke-covered.
+- **Physics out of the GUI**: move tally-set selection (`_build_model`'s spectrum/
+  power-norm/slice/volume/dose/entropy assembly) into `core/tallies.py` (e.g.
+  `standard_tally_set(spec, ...)`); move the `_inactive_for(batches)` heuristic into core;
+  move `_detect_fissile_system` / `_excursion_inputs` (fuel mass, generation-time
+  selection) into `core/kinetics.py`. GUI keeps widgets and signals only (the
+  CONTRIBUTING.md rule, currently violated).
+- **Bounded MainWindow decomposition**: extract a `RunOrchestrator` and a
+  `StudiesController` (target: main_window under ~1500 lines; not a rewrite).
+- **Test-depth debt**: direct tests for `gui/run_controller.py` (currently only reached
+  through data-gated GUI runs); content assertions for report export (PDF non-trivial,
+  k-eff string present — currently existence-only); a gated smoke of
+  `core/_depletion_run.py` (currently untested); surface statepoint-write failures from
+  `core/worker.py` as run errors instead of `statepoint: None`; log the
+  `materials.py` `"__unknown__"` nuclide-probe fallback instead of silently marking
+  "needs data".
+**Done when:** no physics constants or policy live under `gui/`; run_controller and the
+report pipeline have real assertions; no silent statepoint/data-probe failures.
+
+**Phase 9 done when:** every claim traces to cited prior art; every validation number is
+machine-regenerated and the ICSBEP anchors run in CI; every GUI analysis reproduces
+headlessly from an exported script against a documented API; the toolchain rebuilds from
+pinned sources with tests on; and the core/GUI boundary matches what the paper claims.
+
 ---
 
 ## Decisions
@@ -401,6 +533,11 @@ Library search — all 7 phases (G0–G6) shipped; see
 **[docs/gui-redesign.md](docs/gui-redesign.md)** for the status header + per-phase
 detail. All 12 rigor criticisms were resolved first (see criticisms.md header).
 Suite: 229 passed, 5 data-gated skips.
+
+**Phase 9 — hardening (NEXT):** positioning/citations, validation automation, documented
+core API + study-script export, toolchain pinning, GUI-boundary cleanup — see the
+[Phase 9 section](#phase-9-v4--hardening-positioning-verification-scriptability-toolchain)
+above (from the 2026-07-03 critical review). Tiers 1–5, commit per tier.
 
 **Deferred / open:**
 - Account-gated: **Zenodo DOI + JOSS** submission (parked, needs user accounts).
