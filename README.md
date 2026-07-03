@@ -14,7 +14,7 @@ students, deep enough for experts. *(NBEAST is not an acronym.)*
 [![OpenMC](https://img.shields.io/badge/OpenMC-0.15-1f6feb)](https://openmc.org/)
 [![PySide6](https://img.shields.io/badge/PySide6-Qt-41CD52?logo=qt&logoColor=white)](https://doc.qt.io/qtforpython/)
 [![PyVista](https://img.shields.io/badge/3D-PyVista%20%2F%20VTK-e8772e)](https://pyvista.org/)
-[![Apple Silicon](https://img.shields.io/badge/Apple%20Silicon-native%20arm64%20%C2%B7%20no%20Rosetta-000000?logo=apple&logoColor=white)](#native-on-apple-silicon--the-novel-part)
+[![Apple Silicon](https://img.shields.io/badge/Apple%20Silicon-native%20arm64%20%C2%B7%20no%20Rosetta-000000?logo=apple&logoColor=white)](#native-on-apple-silicon)
 [![Platforms](https://img.shields.io/badge/macOS%20%7C%20Linux-native-555555)](#getting-started)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
@@ -45,11 +45,22 @@ configuration, and every error message is selectable and copyable.
 It ships fully offline: the installer bundles Python, OpenMC, the GUI, and a curated
 cross-section library, so there's nothing to set up and no internet needed to run a simulation.
 
+**How it compares.** The official [openmc-plotter](https://github.com/openmc-dev/plotter) is a
+viewer (visualization of an existing model, no model building or run control);
+[ERSN-OpenMC](https://doi.org/10.1016/j.jrras.2015.12.002) and its successor
+[ERSN-OpenMC-Py](https://doi.org/10.1016/j.cpc.2024.109121) are input-deck preparation GUIs;
+Jupyter + the OpenMC Python API (e.g. the
+[neutronics-workshop](https://github.com/fusion-energy/neutronics_workshop)) is the scriptable
+incumbent for teaching but assumes a working environment and offers no live monitoring or
+persistent studies. Polished workbenches exist for the license-gated codes (SCALE/Fulcrum,
+MCNP/VisEd, NEAMS Workbench). NBEAST's position: **workbench-grade, end-to-end, and
+offline-packaged, on a fully open-source engine.**
+
 It also runs **natively on Apple Silicon** — transport is dispatched to a native arm64 OpenMC
 (≈2× faster than the emulated build), and an optional **CAD geometry** add-on imports real
 **STEP** and **STL** models and runs neutron transport on them, powered by a from-scratch
-native arm64 DAGMC/MOAB toolchain that doesn't exist anywhere upstream. See
-[Native on Apple Silicon](#native-on-apple-silicon--the-novel-part).
+native arm64 DAGMC/MOAB toolchain that fills a gap upstream packaging doesn't currently cover. See
+[Native on Apple Silicon](#native-on-apple-silicon).
 
 ## Features
 
@@ -182,16 +193,17 @@ shielding, and few-group constants all come out physically correct. See
 > with ENDF/B-VIII.0 cross-section data. See [`renders/`](renders/) for publication-style
 > 3-D flux volume renders.
 
-## Native on Apple Silicon — the novel part
+## Native on Apple Silicon
 
-NBEAST runs **natively on Apple Silicon (arm64), with no Rosetta** — and that's the most novel
-piece of engineering in the project. Continuous-energy neutron transport on M-series Macs is
+NBEAST runs **natively on Apple Silicon (arm64), with no Rosetta** — closing a real gap in
+current upstream packaging (upstreaming the recipes is on the roadmap; see PLAN.md).
+Continuous-energy neutron transport on M-series Macs is
 already nice; the harder win is **CAD geometry**, which in OpenMC requires **DAGMC**, which
 requires **MOAB** — and *none* of that chain has a usable macOS-arm64 build upstream (the
 conda-forge work has been stalled for a long time). So NBEAST builds the whole thing from source,
 bottom-up:
 
-| Component | What we built | Why it's new |
+| Component | What we built | Why it was needed |
 |-----------|---------------|--------------|
 | **OpenMC** | native arm64 compile from the feedstock recipe | conda-forge ships no `osx-arm64` OpenMC — the alternative is running under Rosetta |
 | **MOAB + pymoab** | a self-contained arm64 wheel (scikit-build-core from git) | the release-tarball build is broken; no conda-forge arm64 `pymoab` exists |
@@ -328,6 +340,15 @@ you move the repo or recreate the env. (First open may need right-click → Open
 it's unsigned.)
 
 Building standalone installers and cutting releases: see [`packaging/RELEASE.md`](packaging/RELEASE.md).
+
+## Limitations
+
+- **No Windows build** — macOS and Linux only (the core is portable Python; a Windows
+  installer has simply not been built or tested).
+- **CAD geometry is macOS-arm64-only** — the DAGMC/MOAB add-on chain is currently built
+  natively for Apple Silicon only; template-based physics works everywhere.
+- Some published-benchmark regression tests (Jezebel, LEU-COMP-THERM-001, Mosteller) need
+  nuclides beyond the bundled starter library, so they skip unless the extra data is present.
 
 ## Contributing
 

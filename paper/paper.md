@@ -49,18 +49,36 @@ That workflow is a barrier in two settings where neutron transport is taught and
 explored: undergraduate and early-graduate reactor-physics education, where the
 input-deck overhead obscures the physics, and rapid exploratory analysis, where a
 researcher wants to vary a parameter and *see* the flux without writing a script
-each time. Established graphical tools exist for commercial codes, but there has
-not been a polished, end-to-end, open-source GUI for a mainstream Monte Carlo
-transport engine.
+each time.
 
-NBEAST addresses this gap with a two-layer design: a Qt-free engine layer
-(`nbeast.core`) that maps a small domain model to OpenMC objects, drives
-batch-stepped execution in an isolated subprocess, reads results, and exports input
-decks; and a thin PySide6 GUI layer over it. The engine is independently testable
-and scriptable, and the validated benchmark cases double as the regression test
-suite — if a model is built incorrectly, the benchmark $k_\mathrm{eff}$ fails the
-test. Progressive disclosure (a Simple/Advanced toggle) keeps the tool approachable
-for students while exposing batch, particle, and seed control to experts.
+Several tools address parts of this gap. The official `openmc-plotter`
+[@openmc_plotter] is a geometry/tally viewer — visualization of an existing model,
+not model building or run control. ERSN-OpenMC [@ELBakkali2016], a Java GUI for
+OpenMC input-deck preparation, is the closest prior art; it is no longer maintained,
+and its Python successor ERSN-OpenMC-Py [@Lahdour2024] remains focused on writing
+input files rather than an end-to-end analysis workflow. In teaching, the *de facto*
+incumbent is the Jupyter ecosystem around OpenMC's Python API, exemplified by the
+`neutronics-workshop` [@neutronics_workshop] — powerful and scriptable, but it
+presumes a working Python/nuclear-data environment and offers no live run
+monitoring or persistent, recomparable analyses. Finally, polished workbenches
+exist for the license-gated codes — SCALE/Fulcrum [@Wieselquist2023], MCNP and its
+Visual Editor [@Kulesza2022], and the NEAMS Workbench [@Lefebvre2019] — but those
+codes are export-controlled or registration-gated, which rules them out for exactly
+the zero-setup educational settings NBEAST targets.
+
+To our knowledge, NBEAST is the first *workbench-grade, offline-packaged*
+open-source GUI for a mainstream open-source Monte Carlo transport code: model
+building, live streamed runs with convergence diagnostics, persistent studies
+(sweeps, criticality search, kinetics), uncertainty-first results, and reproducible
+reports in a single offline installer. Its two-layer design keeps that claim
+testable: a Qt-free engine layer (`nbeast.core`) maps a small domain model to
+OpenMC objects, drives batch-stepped execution in an isolated subprocess, reads
+results, and exports input decks; a thin PySide6 GUI sits over it. The engine is
+independently scriptable, and the validated benchmark cases double as the
+regression test suite — if a model is built incorrectly, the benchmark
+$k_\mathrm{eff}$ fails the test. Progressive disclosure (a Simple/Advanced toggle)
+keeps the tool approachable for students while exposing batch, particle, and seed
+control to experts.
 
 A distinguishing capability is **native Apple Silicon support, including CAD
 geometry**. Importing CAD models into OpenMC requires DAGMC [@Wilson2010], which in
@@ -71,7 +89,9 @@ binaries, and integrates a CAD-to-DAGMC meshing pipeline [@cad_to_dagmc] so that
 user can import a STEP assembly, assign materials per solid, mesh it, and run
 criticality on it at native speed on an Apple Silicon Mac with no emulation. To our
 knowledge this is the first packaged toolchain to make CAD-based neutron transport
-work natively on Apple Silicon.
+work natively on Apple Silicon; it closes a *packaging* gap rather than a scientific
+one — the build recipes are public in the repository so the gap can eventually be
+closed upstream.
 
 # Features
 
