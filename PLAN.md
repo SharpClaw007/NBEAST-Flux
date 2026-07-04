@@ -459,12 +459,16 @@ from moving targets, and data provenance is label-only.
 - **Repo hygiene**: purge the stale `NBEAST-0.0.1-MacOSX-x86_64.sh` (Rosetta-era, CI no
   longer produces it) from `packaging/dist/` and ensure `dist/` artifacts stay untracked;
   align `pyproject.toml` `requires-python>=3.11` with the hard `python=3.12` pin everywhere.
-- **Upstream the gap away** — **TBD (deferred; outward-facing, user-gated).** Open the
-  conda-forge `openmc-feedstock` osx-arm64 PR/issue carrying our variant + Homebrew-guard
-  patch, and the MOAB/pymoab arm64 issue. Deleting our own novelty claim is the correct
-  long-term move — the maintenance burden goes with it. Deferred because it posts under the
-  user's GitHub identity; the patches (variant.yaml + `-DCMAKE_IGNORE_PREFIX_PATH` guard)
-  are ready in `packaging/openmc-arm64/` when the user wants to file them.
+- **Upstream the gap away** — **SPUN OUT (2026-07-03) → its own project:
+  `~/dev/nbeast-upstream/`** (own plan, notes, and feedstock clones; outward-facing
+  work paced by maintainer review, so it doesn't fit this repo's tier cadence).
+  Recon found the community already stuck exactly where we have fixes: dagmc-feedstock
+  **PR #39** (arm64 migrator, CI red — likely our Eigen-pin/Homebrew-guard issues) blocks
+  openmc-feedstock **PR #86 / issue #87**. Keystone: fix #39. What stays *here* is the
+  **consumption phase**, gated on upstream merges: switch packaging to conda-forge
+  artifacts, delete the matching `packaging/*-arm64/` machinery, update the README/paper
+  claim to "gap closed upstream (PR links)". The patches remain in
+  `packaging/openmc-arm64/` (and siblings) as the campaign's source material.
 **Done when:** the chain rebuilds from pinned SHAs with tests on, on any Apple Silicon
 machine; bundled data carries a notice and a provenance hash; upstream PRs are open.
 
@@ -545,9 +549,10 @@ export + seed ergonomics; Tier 4 toolchain de-risking (pinned `FEEDSTOCK_REF` + 
 SHA, portable build paths, `DATA_NOTICE` + provenance content hash); Tier 5 physics out of
 `gui/` + test depth + no-silent-failure paths. See the
 [Phase 9 section](#phase-9-v4--hardening-positioning-verification-scriptability-toolchain)
-above. **Deferred:** the conda-forge/MOAB upstream PRs (Tier 4, TBD — outward-facing,
-user-gated) and the optional RunOrchestrator/StudiesController class split (Tier 5, not in
-the Done-when).
+above. **Deferred:** the optional RunOrchestrator/StudiesController class split (Tier 5, not in
+the Done-when). The conda-forge/MOAB upstream PRs are no longer deferred — they moved to
+their own project, **`~/dev/nbeast-upstream/`** (see Tier 4); this repo keeps only the
+consumption phase, gated on upstream merges.
 
 **Deferred / open:**
 - Account-gated: **Zenodo DOI + JOSS** submission (parked, needs user accounts).
