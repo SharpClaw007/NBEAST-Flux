@@ -33,16 +33,16 @@ class _BandWorker(QObject):
     done = Signal(object)
     failed = Signal(str)
 
-    def __init__(self, n_fissions, cooling_s, fissile):
+    def __init__(self, n_fissions, cooling_s, fissile, energy_ev=None):
         super().__init__()
-        self._args = (n_fissions, cooling_s, fissile)
+        self._args = (n_fissions, cooling_s, fissile, energy_ev)
 
     @Slot()
     def run(self):
         try:
-            n, cooling, fissile = self._args
+            n, cooling, fissile, energy_ev = self._args
             self.done.emit(data_uncertainty.uncertainty_bands(
-                n, cooling, fissile=fissile, n_samples=24))
+                n, cooling, fissile=fissile, n_samples=24, energy_ev=energy_ev))
         except Exception as exc:  # noqa: BLE001
             self.failed.emit(str(exc))
 
@@ -215,6 +215,14 @@ class DecayDialog(QDialog):
         except Exception:  # noqa: BLE001
             return "U235"
 
+    def _yield_energy(self) -> float | None:
+        """Yield table for the template's spectrum: fast for bare metal, else thermal."""
+        try:
+            moderated = self.main._moderated()
+        except Exception:  # noqa: BLE001
+            moderated = True
+        return data_uncertainty.yield_energy_for(moderated=moderated)
+
     def _toggle_bands(self, on: bool) -> None:
         if on and self.mode.currentText() == "Fission products":
             self._compute_bands()
@@ -228,7 +236,7 @@ class DecayDialog(QDialog):
         res = self._last_res
         self._band_thread = QThread()
         self._band_worker = _BandWorker(
-            self._n_fissions(), res["cooling_s"], self._fissile())
+            self._n_fissions(), res["cooling_s"], self._fissile(), self._yield_energy())
         self._band_worker.moveToThread(self._band_thread)
         self._band_thread.started.connect(self._band_worker.run)
         self._band_worker.done.connect(self._on_bands)
@@ -253,7 +261,16 @@ class DecayDialog(QDialog):
         base = self.status.text().split("   ·   computing")[0].split("   ·   nuclear-data")[0]
         self.status.setText(
             f"{base}   ·   nuclear-data (fission-yield) uncertainty on activity ≈ "
-            f"±{bands['activity_rel_unc'] * 100:.1f}% ({bands['n_samples']} SANDY samples)")
+            f"±{bands['activity_rel_unc'] * 100:.1f}% ({bands['n_samples']} SANDY samples"
+            f"{self._table_label(bands.get('yield_energy_ev'))})")
+
+    @staticmethod
+    def _table_label(energy_ev) -> str:
+        if energy_ev is None:
+            return ""
+        if energy_ev < 1.0:
+            return ", thermal yields"
+        return f", {energy_ev / 1e6:g} MeV yields"
 
     @Slot(str)
     def _on_bands_failed(self, message: str) -> None:

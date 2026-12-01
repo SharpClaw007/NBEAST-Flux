@@ -110,3 +110,57 @@ def test_decay_dialog_has_nd_checkbox_and_draws_bands(qapp, tmp_path):
     assert "nuclear-data" in d.status.text().lower() and "%" in d.status.text()
     d.close()
     win.close()
+
+
+# ---- yield-table energy follows the system's spectrum -----------------------
+def test_yield_energy_for_spectrum():
+    assert DU.yield_energy_for(moderated=True) is None          # → lowest (thermal) table
+    assert DU.yield_energy_for(moderated=False) == DU.FAST_YIELD_EV == 5.0e5
+
+
+@sandy_needed
+def test_uncertainty_bands_report_the_table_used():
+    from nbeast.core import decay
+
+    cooling = decay.cooling_grid(3.15e7, n=4)
+    assert DU.uncertainty_bands(1e20, cooling, n_samples=1)["yield_energy_ev"] \
+        == pytest.approx(0.0253)
+    assert DU.uncertainty_bands(1e20, cooling, n_samples=1, energy_ev=DU.FAST_YIELD_EV)[
+        "yield_energy_ev"] == pytest.approx(5.0e5)
+
+
+@pytest.mark.skipif(not DU.is_available(), reason="needs radioactivedecay+sandy")
+def test_decay_dialog_picks_yield_table_from_template(qapp, tmp_path, monkeypatch):
+    from nbeast.gui import decay_dialog
+    from nbeast.gui.main_window import MainWindow
+
+    win = MainWindow(run_root=tmp_path, project_dir=tmp_path / "p")
+    seen = {}
+
+    def _fake_bands(n, cooling, **kw):
+        seen.update(kw)
+        return {"activity_mean": [1.0] * len(cooling), "activity_std": [0.0] * len(cooling),
+                "activity_rel_unc": 0.0, "n_samples": kw.get("n_samples", 1),
+                "yield_energy_ev": kw.get("energy_ev") or 0.0253}
+
+    monkeypatch.setattr(decay_dialog.data_uncertainty, "uncertainty_bands", _fake_bands)
+
+    win.set_template("Godiva")                        # bare metal → fast table
+    d = decay_dialog.DecayDialog(win)
+    assert d._yield_energy() == DU.FAST_YIELD_EV
+    worker = decay_dialog._BandWorker(1e20, d._last_res["cooling_s"], "U235", d._yield_energy())
+    got = []
+    worker.done.connect(got.append)
+    worker.run()
+    assert seen["energy_ev"] == DU.FAST_YIELD_EV
+    d._on_bands(got[0])
+    assert "0.5 MeV" in d.status.text()               # the user is told which table
+    d.close()
+
+    win.set_template("Pin cell")                      # moderated → thermal table
+    d = decay_dialog.DecayDialog(win)
+    assert d._yield_energy() is None
+    d._on_bands(_fake_bands(1e20, d._last_res["cooling_s"]))
+    assert "thermal" in d.status.text()
+    d.close()
+    win.close()

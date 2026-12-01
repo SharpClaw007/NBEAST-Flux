@@ -21,6 +21,15 @@ import functools
 # Fissile nuclide → SANDY ZAM id for its fission-yield evaluation.
 FISSILE_ZAM = {"U235": 922350, "Pu239": 942390, "U238": 922380}
 
+# The ENDF fast-fission yield table (0.5 MeV): the one for an unmoderated assembly.
+FAST_YIELD_EV = 5.0e5
+
+
+def yield_energy_for(*, moderated: bool) -> float | None:
+    """The ``energy_ev`` to ask :func:`fission_yields` for, given the system's spectrum:
+    ``None`` (the lowest, thermal table) when moderated, the fast table for bare metal."""
+    return None if moderated else FAST_YIELD_EV
+
 
 def is_available() -> bool:
     import importlib.util
@@ -70,6 +79,18 @@ def _pick_energy(available, energy_ev: float | None) -> float:
     return min(energies, key=lambda e: abs(math.log(e) - target))
 
 
+def _cumulative(fissile: str):
+    """Cumulative-yield rows (MT=459) for one fissile nuclide, every tabulated energy."""
+    zam = FISSILE_ZAM.get(fissile, FISSILE_ZAM["U235"])
+    data = _nfpy_table()
+    return data[(data.ZAM == zam) & (data.MT == 459)]
+
+
+def table_energy_ev(fissile: str = "U235", energy_ev: float | None = None) -> float:
+    """The incident-neutron energy (eV) of the yield table ``energy_ev`` resolves to."""
+    return _pick_energy(_cumulative(fissile).E.unique(), energy_ev)
+
+
 @functools.lru_cache(maxsize=8)
 def fission_yields(fissile: str = "U235", min_yield: float = 1.0e-4,
                    energy_ev: float | None = None) -> dict:
@@ -83,10 +104,8 @@ def fission_yields(fissile: str = "U235", min_yield: float = 1.0e-4,
     (e.g. ``energy_ev=5e5`` for a fast system)."""
     import radioactivedecay as rd
 
-    zam = FISSILE_ZAM.get(fissile, FISSILE_ZAM["U235"])
-    data = _nfpy_table()
-    cum = data[(data.ZAM == zam) & (data.MT == 459)]   # cumulative yields, all energies
-    cum = cum[cum.E == _pick_energy(cum.E.unique(), energy_ev)]
+    cum = _cumulative(fissile)
+    cum = cum[cum.E == table_energy_ev(fissile, energy_ev)]
     known = set(rd.DEFAULTDATA.nuclides)
     out: dict[str, tuple[float, float]] = {}
     for zap, fy, dfy in zip(cum.ZAP, cum.FY, cum.DFY):
@@ -138,6 +157,7 @@ def uncertainty_bands(n_fissions: float, cooling_s, *, fissile: str = "U235",
     gammas = np.asarray(gammas)
     return {
         "n_species": len(names), "n_samples": n_samples,
+        "yield_energy_ev": table_energy_ev(fissile, energy_ev),
         "activity_mean": acts.mean(0).tolist(), "activity_std": acts.std(0).tolist(),
         "gamma_mean": gammas.mean(0).tolist(), "gamma_std": gammas.std(0).tolist(),
         "activity_rel_unc": float(np.median(acts.std(0) / np.clip(acts.mean(0), 1e-30, None))),
