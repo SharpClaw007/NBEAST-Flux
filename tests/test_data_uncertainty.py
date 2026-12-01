@@ -30,6 +30,45 @@ def test_fission_yields_have_values_and_uncertainties():
 
 
 @sandy_needed
+def test_fission_yields_work_offline(monkeypatch):
+    """Yields come from SANDY's bundled archive — no network (the IAEA host 403s)."""
+    import socket
+
+    def _blocked(*a, **k):
+        raise OSError("network blocked by test")
+
+    monkeypatch.setattr(socket.socket, "connect", _blocked)
+    DU.fission_yields.cache_clear()
+    DU._nfpy_table.cache_clear()
+    ys = DU.fission_yields("U235")
+    assert len(ys) > 100 and "Cs-137" in ys
+
+
+@sandy_needed
+def test_fission_yields_default_to_thermal_energy():
+    """ENDF tabulates yields per incident-neutron energy; the default must be the
+    thermal table, not whichever energy happens to be last in the file (14 MeV)."""
+    fy, dfy = DU.fission_yields("U235")["Cs-137"]
+    assert fy == pytest.approx(0.0619, abs=5e-4)       # ENDF/B-VIII.0 thermal cumulative
+    assert dfy < 1e-3                                  # thermal σ, ~10× below the 14 MeV σ
+
+
+@sandy_needed
+def test_fission_yields_energy_selectable():
+    fast, _ = DU.fission_yields("U235", energy_ev=14.0e6)["Cs-137"]
+    assert fast == pytest.approx(0.0493, abs=5e-4)
+    near, _ = DU.fission_yields("U235", energy_ev=1.0e6)["Cs-137"]   # nearest table: 0.5 MeV
+    assert near == pytest.approx(0.0622, abs=5e-4)
+
+
+@sandy_needed
+def test_fission_yields_u238_falls_back_to_fast():
+    """U-238 has no thermal evaluation; the default is its lowest table (0.5 MeV)."""
+    fy, _ = DU.fission_yields("U238")["Cs-137"]
+    assert fy == pytest.approx(0.0605, abs=5e-4)
+
+
+@sandy_needed
 def test_uncertainty_bands_small():
     from nbeast.core import decay
 

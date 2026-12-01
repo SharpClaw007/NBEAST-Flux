@@ -47,17 +47,46 @@ def _zap_to_name(zap: int) -> str | None:
     return name + "m" if "_m" in gnds else name
 
 
-@functools.lru_cache(maxsize=4)
-def fission_yields(fissile: str = "U235", min_yield: float = 1.0e-4) -> dict:
-    """{nuclide: (yield, yield_uncertainty)} cumulative fission yields + 1σ, for products
-    ``radioactivedecay`` recognizes with yield ≥ ``min_yield``. From SANDY's bundled
-    ENDF/B-VIII.0 fission-yield covariances (offline)."""
-    import radioactivedecay as rd
+@functools.lru_cache(maxsize=1)
+def _nfpy_table():
+    """The whole ENDF/B-VIII.0 fission-yield library as one table, from the archive SANDY
+    ships in its wheel. ``zam="all"`` is the only ``get_endf6_file`` path that is local:
+    a per-nuclide request goes to the IAEA server first (which may refuse it) and its
+    "local" fallback files are not in the pip package."""
     import sandy
 
+    return sandy.Fy.from_endf6(sandy.get_endf6_file("endfb_80", "nfpy", "all")).data
+
+
+def _pick_energy(available, energy_ev: float | None) -> float:
+    """The tabulated incident-neutron energy to use: the lowest one (thermal where the
+    evaluation has it) by default, else the table nearest ``energy_ev`` in log-energy."""
+    import math
+
+    energies = sorted(float(e) for e in available)
+    if energy_ev is None:
+        return energies[0]
+    target = math.log(max(float(energy_ev), 1.0e-5))
+    return min(energies, key=lambda e: abs(math.log(e) - target))
+
+
+@functools.lru_cache(maxsize=8)
+def fission_yields(fissile: str = "U235", min_yield: float = 1.0e-4,
+                   energy_ev: float | None = None) -> dict:
+    """{nuclide: (yield, yield_uncertainty)} cumulative fission yields + 1σ, for products
+    ``radioactivedecay`` recognizes with yield ≥ ``min_yield``. From SANDY's bundled
+    ENDF/B-VIII.0 fission-yield covariances (offline).
+
+    ENDF tabulates the yields at a few incident-neutron energies (thermal, 0.5 MeV,
+    14 MeV, …). ``energy_ev=None`` takes the lowest table — thermal, or 0.5 MeV for
+    U-238, which has no thermal evaluation; pass an energy to get the nearest table
+    (e.g. ``energy_ev=5e5`` for a fast system)."""
+    import radioactivedecay as rd
+
     zam = FISSILE_ZAM.get(fissile, FISSILE_ZAM["U235"])
-    tape = sandy.Fy.from_endf6(sandy.get_endf6_file("endfb_80", "nfpy", zam))
-    cum = tape.data[tape.data.MT == 459]               # cumulative yields
+    data = _nfpy_table()
+    cum = data[(data.ZAM == zam) & (data.MT == 459)]   # cumulative yields, all energies
+    cum = cum[cum.E == _pick_energy(cum.E.unique(), energy_ev)]
     known = set(rd.DEFAULTDATA.nuclides)
     out: dict[str, tuple[float, float]] = {}
     for zap, fy, dfy in zip(cum.ZAP, cum.FY, cum.DFY):
@@ -85,12 +114,14 @@ def _decay_curve(inventory_atoms: dict, cooling_s) -> tuple[list, list]:
 
 
 def uncertainty_bands(n_fissions: float, cooling_s, *, fissile: str = "U235",
-                      n_samples: int = 30, seed: int = 1) -> dict:
+                      n_samples: int = 30, seed: int = 1,
+                      energy_ev: float | None = None) -> dict:
     """Sample fission yields within their evaluated 1σ and decay each, returning the
-    mean and 1σ spread of the activity + γ-source curves (the nuclear-data band)."""
+    mean and 1σ spread of the activity + γ-source curves (the nuclear-data band).
+    ``energy_ev`` picks the yield table (see :func:`fission_yields`; default thermal)."""
     import numpy as np
 
-    yields = fission_yields(fissile)
+    yields = fission_yields(fissile, energy_ev=energy_ev)
     names = list(yields)
     fy = np.array([yields[n][0] for n in names])
     dfy = np.array([max(yields[n][1], 0.0) for n in names])
