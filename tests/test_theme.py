@@ -69,3 +69,63 @@ def test_unknown_name_raises():
 def test_color_helper(qapp):
     assert theme.color("accent").name() == "#35d0ff"
     assert theme.color("accent", alpha=60).alpha() == 60
+
+
+# ---- Task 2: applying the theme to the application ---------------------------
+@pytest.fixture
+def settings(tmp_path, monkeypatch):
+    """Theme persistence goes to a throwaway ini file, never the user's real settings."""
+    from PySide6.QtCore import QSettings
+
+    path = str(tmp_path / "s.ini")
+    monkeypatch.setattr(theme, "_settings", lambda: QSettings(path, QSettings.IniFormat))
+
+
+@pytest.mark.parametrize("name", ["dark", "light"])
+def test_apply_sets_style_palette_and_sheet(qapp, name):
+    from PySide6.QtGui import QPalette
+
+    theme.apply(qapp, name)
+    p = theme.PALETTES[name]
+    assert qapp.palette().color(QPalette.Window).name() == p.bg
+    assert p.accent in qapp.styleSheet()
+    assert theme.current() is p
+    # With a stylesheet set, Qt wraps the style in an unnamed proxy; drop the sheet to
+    # see the base style underneath.
+    qapp.setStyleSheet("")
+    assert qapp.style().objectName().lower() == "fusion"
+
+
+def test_saved_name_defaults_and_rejects_garbage(settings):
+    assert theme.saved_name() == "dark"
+    theme._settings().setValue("appearance/theme", "solarized")
+    assert theme.saved_name() == "dark"
+    theme.save_name("light")
+    assert theme.saved_name() == "light"
+
+
+def test_apply_without_name_uses_saved(qapp, settings):
+    theme.save_name("light")
+    theme.apply(qapp)
+    assert theme.current().name == "light"
+
+
+def test_set_role_sets_property(qapp):
+    from PySide6.QtWidgets import QLabel
+
+    lab = QLabel("x")
+    theme.set_role(lab, "muted")
+    assert lab.property("role") == "muted"
+
+
+def test_numeric_font_keeps_family(qapp):
+    f = theme.numeric_font()
+    assert f.family() == qapp.font().family()
+
+
+def test_stylesheet_has_every_role():
+    sheet = theme.build_stylesheet(theme.DARK)
+    for role in ("primary", "run", "stop", "muted", "caption", "good", "warning", "danger",
+                 "badge-good", "badge-warning", "badge-danger", "badge-neutral", "card",
+                 "banner-warning"):
+        assert f'role="{role}"' in sheet

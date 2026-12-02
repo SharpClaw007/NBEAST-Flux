@@ -152,3 +152,183 @@ def contrast(a: str, b: str) -> float:
     la, lb = _luminance(a), _luminance(b)
     hi, lo = max(la, lb), min(la, lb)
     return (hi + 0.05) / (lo + 0.05)
+
+
+# ---- applying the theme -------------------------------------------------------
+_SHEET = """
+QMainWindow, QDialog { background: $bg; }
+QWidget { color: $text; }
+QMenuBar { background: $bar; border-bottom: 1px solid $line; }
+QMenuBar::item { background: transparent; padding: 4px 10px; border-radius: 4px; }
+QMenuBar::item:selected { background: $selection; color: $selection_text; }
+QMenu { background: $panel; border: 1px solid $line; padding: 4px; }
+QMenu::item { padding: 5px 22px 5px 22px; border-radius: 4px; }
+QMenu::item:selected { background: $selection; color: $selection_text; }
+QMenu::item:disabled { color: $disabled; }
+QMenu::separator { height: 1px; background: $line; margin: 4px 8px; }
+QToolBar { background: $bar; border: 0; border-bottom: 1px solid $line; padding: 5px 8px;
+           spacing: 6px; }
+QToolBar::separator { width: 1px; background: $line; margin: 4px 6px; }
+QStatusBar { background: $bar; border-top: 1px solid $line; color: $muted; }
+QStatusBar::item { border: 0; }
+QSplitter::handle { background: $line; }
+QSplitter::handle:horizontal { width: 1px; }
+QSplitter::handle:vertical { height: 1px; }
+
+QTabWidget::pane { border: 1px solid $line; border-radius: 8px; background: $bg; top: -1px; }
+QTabBar { qproperty-drawBase: 0; }
+QTabBar::tab { background: transparent; color: $muted; padding: 5px 14px; margin: 3px 2px 6px 2px;
+               border-radius: 6px; }
+QTabBar::tab:hover { color: $text; background: $neutral_bg; }
+QTabBar::tab:selected { background: $selection; color: $selection_text; font-weight: 600; }
+
+QTreeView, QListView, QTableView { background: $panel; alternate-background-color: $field;
+    border: 1px solid $line; border-radius: 8px; outline: 0; gridline-color: $line; }
+QTreeView::item, QListView::item { padding: 3px 4px; border-radius: 4px; }
+QTreeView::item:selected, QListView::item:selected, QTableView::item:selected {
+    background: $selection; color: $selection_text; }
+QTreeView::item:disabled, QListView::item:disabled { color: $disabled; }
+QHeaderView::section { background: $bar; color: $muted; border: 0;
+    border-bottom: 1px solid $line; padding: 5px 8px; font-weight: 600; }
+QTableCornerButton::section { background: $bar; border: 0; }
+
+QLineEdit, QTextEdit, QPlainTextEdit { background: $field; border: 1px solid $line;
+    border-radius: 6px; padding: 4px 8px; selection-background-color: $selection;
+    selection-color: $selection_text; }
+QLineEdit:focus, QTextEdit:focus, QPlainTextEdit:focus { border-color: $accent; }
+QLineEdit:disabled { color: $disabled; }
+
+QPushButton { background: $panel; border: 1px solid $line; border-radius: 6px;
+              padding: 5px 14px; }
+QPushButton:hover { border-color: $accent; }
+QPushButton:pressed { background: $selection; }
+QPushButton:disabled { color: $disabled; background: $bar; border-color: $line; }
+QPushButton:default { border-color: $accent; }
+QPushButton[role="primary"] { background: $accent; border-color: $accent; color: $on_accent;
+                              font-weight: 600; }
+QPushButton[role="run"] { background: $run; border-color: $run; color: #ffffff;
+                          font-weight: 600; }
+QPushButton[role="stop"] { background: $stop; border-color: $stop; color: #ffffff;
+                           font-weight: 600; }
+QPushButton[role="primary"]:disabled, QPushButton[role="run"]:disabled,
+QPushButton[role="stop"]:disabled { background: $neutral_bg; border-color: $line;
+                                    color: $disabled; }
+
+QProgressBar { background: $neutral_bg; border: 0; border-radius: 4px; text-align: center;
+               min-height: 8px; }
+QProgressBar::chunk { background: $accent; border-radius: 4px; }
+
+QScrollBar:vertical { background: transparent; width: 10px; margin: 0; }
+QScrollBar:horizontal { background: transparent; height: 10px; margin: 0; }
+QScrollBar::handle { background: $line; border-radius: 4px; margin: 2px; }
+QScrollBar::handle:vertical { min-height: 28px; }
+QScrollBar::handle:horizontal { min-width: 28px; }
+QScrollBar::handle:hover { background: $disabled; }
+QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }
+QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
+
+QToolTip { background: $panel; color: $text; border: 1px solid $line; padding: 4px 6px; }
+QGroupBox { border: 1px solid $line; border-radius: 8px; margin-top: 10px; padding-top: 8px; }
+QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 4px; color: $muted; }
+
+QLabel[role="muted"] { color: $muted; }
+QLabel[role="caption"] { color: $muted; padding: 4px; }
+QLabel[role="good"] { color: $good; }
+QLabel[role="warning"] { color: $warning; }
+QLabel[role="danger"] { color: $danger; }
+QLabel[role="badge-good"], QLabel[role="badge-warning"], QLabel[role="badge-danger"],
+QLabel[role="badge-neutral"] { border-radius: 7px; padding: 3px 10px; font-weight: 600; }
+QLabel[role="badge-good"] { color: $good; background: $good_bg; }
+QLabel[role="badge-warning"] { color: $warning; background: $warning_bg; }
+QLabel[role="badge-danger"] { color: $danger; background: $danger_bg; }
+QLabel[role="badge-neutral"] { color: $muted; background: $neutral_bg; }
+QLabel[role="banner-warning"] { color: $warning; background: $warning_bg;
+    border: 1px solid $warning; border-radius: 6px; padding: 6px 8px; }
+QFrame[role="card"], QLabel[role="card"] { background: $panel; border: 1px solid $line;
+                                           border-radius: 8px; }
+"""
+
+
+def build_stylesheet(p: Palette) -> str:
+    from dataclasses import asdict
+    from string import Template
+
+    values = {k: v for k, v in asdict(p).items() if isinstance(v, str)}
+    return Template(_SHEET).substitute(values)
+
+
+def build_qpalette(p: Palette):
+    from PySide6.QtGui import QPalette
+
+    pal = QPalette()
+    roles = {
+        QPalette.Window: p.bg, QPalette.WindowText: p.text,
+        QPalette.Base: p.field, QPalette.AlternateBase: p.panel,
+        QPalette.Text: p.text, QPalette.PlaceholderText: p.muted,
+        QPalette.Button: p.panel, QPalette.ButtonText: p.text,
+        QPalette.Highlight: p.selection, QPalette.HighlightedText: p.selection_text,
+        QPalette.ToolTipBase: p.panel, QPalette.ToolTipText: p.text,
+        QPalette.Link: p.accent, QPalette.BrightText: p.on_accent,
+        QPalette.Light: p.line, QPalette.Midlight: p.line, QPalette.Mid: p.line,
+        QPalette.Dark: p.bar, QPalette.Shadow: p.bar,
+    }
+    if hasattr(QPalette, "Accent"):
+        roles[QPalette.Accent] = p.accent
+    for role, value in roles.items():
+        pal.setColor(role, QColor(value))
+    for role in (QPalette.WindowText, QPalette.Text, QPalette.ButtonText):
+        pal.setColor(QPalette.Disabled, role, QColor(p.disabled))
+    return pal
+
+
+def apply(app, name: str | None = None) -> None:
+    """Theme the whole application. ``name=None`` uses the saved preference."""
+    set_current(name if name is not None else saved_name())
+    p = current()
+    app.setStyle("Fusion")
+    app.setPalette(build_qpalette(p))
+    app.setStyleSheet(build_stylesheet(p))
+
+
+def set_role(widget, role: str | None) -> None:
+    """Give ``widget`` a theme role (``muted``, ``primary``, ``badge-good`` …); the
+    stylesheet styles it. Re-polishes so it takes effect on a live widget."""
+    widget.setProperty("role", role)
+    style = widget.style()
+    style.unpolish(widget)
+    style.polish(widget)
+    widget.update()
+
+
+def numeric_font(base=None):
+    """``base`` (or the application font) with tabular figures, so digits don't jitter in
+    live readouts. The family is never changed — the app uses the system UI font."""
+    from PySide6.QtGui import QFont
+    from PySide6.QtWidgets import QApplication
+
+    font = QFont(base) if base is not None else QFont(QApplication.font())
+    try:
+        font.setFeature(QFont.Tag("tnum"), 1)
+    except (AttributeError, TypeError):    # Qt without font features: leave it as is
+        pass
+    return font
+
+
+# ---- persistence --------------------------------------------------------------
+_SETTINGS_KEY = "appearance/theme"
+
+
+def _settings():
+    from PySide6.QtCore import QSettings
+
+    return QSettings("NBEAST", "NBEAST")
+
+
+def saved_name() -> str:
+    """The saved theme name; anything unknown (hand-edited, future version) is dark."""
+    value = _settings().value(_SETTINGS_KEY, "dark")
+    return value if value in PALETTES else "dark"
+
+
+def save_name(name: str) -> None:
+    _settings().setValue(_SETTINGS_KEY, name)
