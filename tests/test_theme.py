@@ -188,3 +188,34 @@ def test_convergence_monitor_uses_theme(qapp):
 
     mon = ConvergenceMonitor()
     assert mon._k_plot.backgroundBrush().color().name() == theme.DARK.canvas
+
+
+# ---- Task 5: custom-painted widgets follow the theme --------------------------
+@pytest.mark.parametrize("name", ["dark", "light"])
+def test_geometry_view_paints_theme_background(qapp, name):
+    from nbeast.gui.geometry_view import GeometryView
+
+    theme.set_current(name)
+    view = GeometryView()
+    view.resize(300, 200)
+    img = view.grab().toImage()
+    assert img.pixelColor(2, 2).name() == theme.PALETTES[name].canvas
+
+
+def test_geometry_view_repaints_on_switch(qapp):
+    from nbeast.gui.geometry_view import GeometryView
+
+    view = GeometryView()
+    view.resize(300, 200)
+    theme.set_current("light")
+    assert view.grab().toImage().pixelColor(2, 2).name() == theme.LIGHT.canvas
+
+
+@pytest.mark.parametrize("name", ["dark", "light"])
+def test_element_cell_states_are_readable(qapp, name):
+    from nbeast.gui import data_library
+
+    theme.set_current(name)
+    for status in data_library._ElementCell._BG:
+        fg, bg = data_library.element_cell_colors(status, enabled=True)
+        assert theme.contrast(fg, bg) >= 4.5

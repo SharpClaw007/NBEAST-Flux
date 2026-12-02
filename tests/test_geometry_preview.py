@@ -54,6 +54,7 @@ def test_geometry_view_renders_and_thumbnails(tmp_path):
     from PySide6.QtWidgets import QApplication
 
     app = QApplication.instance() or QApplication([])
+    from nbeast.gui import theme
     from nbeast.gui.geometry_view import GeometryView, material_color
 
     view = GeometryView()
@@ -66,7 +67,7 @@ def test_geometry_view_renders_and_thumbnails(tmp_path):
     assert not pix.isNull() and pix.width() == 320
     # role-based colors are distinct + theme-independent
     assert material_color("uo2").name() != material_color("water").name()
-    assert material_color(None).name() == "#f2f2f2"    # void
+    assert material_color(None).name() == theme.current().void
     view.close()
 
 

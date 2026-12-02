@@ -33,12 +33,6 @@ from .uikit import make_selectable
 from nbeast.core import cad, materials
 from . import theme
 
-# A stable palette for downloaded library materials (presets carry their own colours);
-# assigned by sorted position so each material keeps the same colour across sessions.
-_LIB_PALETTE = (
-    "#e0533d", "#3d7de0", "#4caf50", "#b569c9", "#e0a53d", "#39b7c4",
-    "#d1477f", "#7a8b3d", "#6d6df0", "#c98a4b", "#5aa469", "#a05fb0",
-)
 
 
 class _Worker(QObject):
@@ -78,7 +72,7 @@ class CadImportDialog(QDialog):
         self._lib_materials = sorted(
             (m for m in materials.LIBRARY.values() if m.is_available(available)),
             key=lambda m: m.label)
-        self._lib_colors = {m.key: _LIB_PALETTE[i % len(_LIB_PALETTE)]
+        self._lib_colors = {m.key: theme.CAD_LIBRARY_COLORS[i % len(theme.CAD_LIBRARY_COLORS)]
                             for i, m in enumerate(self._lib_materials)}
 
         layout = QVBoxLayout(self)
@@ -144,7 +138,7 @@ class CadImportDialog(QDialog):
         self.preview_label = QLabel("Pick a STEP or STL file to see the colour-coded preview.")
         self.preview_label.setAlignment(Qt.AlignCenter)
         self.preview_label.setMinimumSize(440, 380)
-        self.preview_label.setStyleSheet("background: white; color: #888; border: 1px solid #ddd;")
+        theme.set_role(self.preview_label, "card")
         split.addWidget(self.preview_label, 3)
         layout.addLayout(split, 1)
 
@@ -186,8 +180,8 @@ class CadImportDialog(QDialog):
 
     def _tag_color(self, tag: str) -> str:
         if tag and tag.startswith(cad.LIB_TAG_PREFIX):
-            return self._lib_colors.get(tag[len(cad.LIB_TAG_PREFIX):], "#b0b0b0")
-        return cad.MATERIAL_PRESETS.get(tag, {}).get("color", "#b0b0b0")
+            return self._lib_colors.get(tag[len(cad.LIB_TAG_PREFIX):], theme.MATERIAL_UNKNOWN)
+        return cad.MATERIAL_PRESETS.get(tag, {}).get("color", theme.MATERIAL_UNKNOWN)
 
     def _tag_label(self, tag: str) -> str:
         if tag and tag.startswith(cad.LIB_TAG_PREFIX):
@@ -382,7 +376,11 @@ class CadImportDialog(QDialog):
         w = max(self.preview_label.width(), 440)
         h = max(self.preview_label.height(), 380)
         plotter = pv.Plotter(off_screen=True, window_size=[w, h])
-        plotter.background_color = "white"
+        plotter.background_color = theme.current().canvas
+        try:
+            plotter.theme.font.color = theme.current().text
+        except Exception:  # noqa: BLE001 — cosmetic only
+            pass
         try:
             for i, path in enumerate(self._stls):
                 color = colors[i] if i < len(colors) else "lightgray"
@@ -390,7 +388,8 @@ class CadImportDialog(QDialog):
             entries = FluxViewport._material_legend_entries(colors, labels)
             if entries:
                 plotter.add_legend(
-                    [[text, col] for text, col in entries], bcolor="white", border=True,
+                    [[text, col] for text, col in entries], bcolor=theme.current().panel,
+                    border=True,
                     face="rectangle", size=(0.30, 0.04 + 0.05 * len(entries)), loc="upper left",
                 )
             plotter.view_isometric()
@@ -412,6 +411,10 @@ class CadImportDialog(QDialog):
         color = self._tag_color(combo.currentData())
         if color:
             item.setBackground(QColor(color))
+            # keep the solid's name readable on any material colour
+            black, white = QColor(0, 0, 0), QColor(255, 255, 255)
+            item.setForeground(black if theme.contrast(black.name(), color)
+                               >= theme.contrast(white.name(), color) else white)
 
     def _on_material_changed(self, row: int) -> None:
         self._recolor_row(row)

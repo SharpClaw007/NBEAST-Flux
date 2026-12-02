@@ -90,7 +90,8 @@ class CompareDialog(QDialog):
                      QTableWidgetItem(_fmt(row.b))]
             for cell in cells:
                 if row.changed:
-                    cell.setBackground(QColor("#fff3cd"))  # highlight what changed
+                    cell.setBackground(theme.color("warning_bg"))  # highlight what changed
+                    cell.setForeground(theme.color("text"))
             for c, cell in enumerate(cells):
                 table.setItem(r, c, cell)
         table.setMaximumHeight(220)

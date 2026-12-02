@@ -35,7 +35,7 @@ _REFERENCES = [
     (2.5e18, "Tokaimura 1999"),
     (1.45e23, "1 kiloton"),
 ]
-_REGIME_COLOR = {"subcritical": "#4a5568", "delayed": "#1a6dd1", "prompt": "#c0392b"}
+_REGIME_ROLE = {"subcritical": "muted", "delayed": "warning", "prompt": "danger"}
 
 
 class _CoreGlow(QWidget):
@@ -45,6 +45,7 @@ class _CoreGlow(QWidget):
         super().__init__(parent)
         self.setFixedSize(84, 84)
         self._intensity = 0.0
+        theme.notifier().changed.connect(lambda _name: self.update())
 
     def set_intensity(self, value: float) -> None:
         self._intensity = float(max(0.0, min(1.0, value)))
@@ -60,13 +61,13 @@ class _CoreGlow(QWidget):
         if v < 0.5:
             core = _lerp(QColor(brand.NAVY), QColor(brand.CYAN), v / 0.5)
         else:
-            core = _lerp(QColor(brand.CYAN), QColor("#ffffff"), (v - 0.5) / 0.5)
+            core = _lerp(QColor(brand.CYAN), QColor(255, 255, 255), (v - 0.5) / 0.5)
         grad = QRadialGradient(cx, cy, r.width() / 2)
         grad.setColorAt(0.0, core)
         edge = QColor(brand.NAVY_DEEP)
         grad.setColorAt(1.0, edge)
         p.setBrush(grad)
-        p.setPen(QColor(brand.CYAN if v > 0.05 else "#2a3550"))
+        p.setPen(QColor(brand.CYAN) if v > 0.05 else theme.color("line"))
         p.drawEllipse(r)
         p.end()
 
@@ -85,6 +86,7 @@ class _ScaleBar(QWidget):
         super().__init__(parent)
         self.setMinimumHeight(46)
         self._fissions = 0.0
+        theme.notifier().changed.connect(lambda _name: self.update())
 
     def set_fissions(self, fissions: float) -> None:
         self._fissions = max(fissions, 0.0)
@@ -106,15 +108,15 @@ class _ScaleBar(QWidget):
         p.setPen(Qt.NoPen)
         p.setBrush(grad)
         p.drawRoundedRect(8, y, w - 16, 8, 4, 4)
-        p.setPen(QColor("#888"))
+        p.setPen(theme.color("muted"))
         for fis, label in _REFERENCES:
             xr = x_of(fis)
             p.drawLine(xr, y - 3, xr, y + 11)
             p.drawText(xr - 40, y + 26, 80, 12, Qt.AlignHCenter, label)
         if self._fissions > 0:
             xr = x_of(self._fissions)
-            p.setPen(QColor("#c0392b"))
-            p.setBrush(QColor("#c0392b"))
+            p.setPen(theme.color("danger"))
+            p.setBrush(theme.color("danger"))
             p.drawEllipse(xr - 5, y - 2, 12, 12)
         p.end()
 
@@ -125,13 +127,13 @@ class _Gauge(QFrame):
     def __init__(self, label: str):
         super().__init__()
         self.setFrameShape(QFrame.StyledPanel)
-        self.setStyleSheet("QFrame{background:#f4f6f9;border:1px solid #dfe4ea;border-radius:8px;}")
+        theme.set_role(self, "card")
         lay = QVBoxLayout(self)
         lay.setContentsMargins(10, 6, 10, 6)
         lay.setSpacing(0)
         self._value = QLabel("—")
         vf = self._value.font(); vf.setPointSize(vf.pointSize() + 5); vf.setBold(True)
-        self._value.setFont(vf)
+        self._value.setFont(theme.numeric_font(vf))
         self._label = QLabel(label)
         theme.set_role(self._label, "small")
         lay.addWidget(self._value)
@@ -220,6 +222,7 @@ class ExcursionView(QWidget):
         self._play_btn.clicked.connect(self._toggle_play)
         controls.addWidget(self._play_btn, 0, 0, 1, 1)
         self._readout = QLabel("")
+        self._readout.setFont(theme.numeric_font(self._readout.font()))
         theme.set_role(self._readout, "muted")
         controls.addWidget(self._readout, 0, 1, 1, 3)
 
@@ -287,9 +290,8 @@ class ExcursionView(QWidget):
         self._play_timer.stop()
         self._play_i = 0
         self._play_btn.setText("▶ Play burst")
-        color = _REGIME_COLOR.get(ex.regime, "#333")
         self._verdict.setText(self._verdict_text(ex))
-        self._verdict.setStyleSheet(f"color:{color};")
+        theme.set_role(self._verdict, _REGIME_ROLE.get(ex.regime))
         self._set_gauges(ex)
         k = ex.kinetics
         st = "measured" if not from_slider else "what-if"

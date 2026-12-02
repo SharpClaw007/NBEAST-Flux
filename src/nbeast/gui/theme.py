@@ -89,6 +89,13 @@ MATERIAL_COLORS: dict[str, str] = {
     "reflector": "#5aa877",
 }
 MATERIAL_FALLBACK = "#c9b458"
+MATERIAL_UNKNOWN = "#b0b0b0"       # a CAD solid whose material has no colour of its own
+# A stable palette for downloaded library materials in the CAD import (presets carry
+# their own colours); assigned by sorted position so each keeps its colour across sessions.
+CAD_LIBRARY_COLORS = (
+    "#e0533d", "#3d7de0", "#4caf50", "#b569c9", "#e0a53d", "#39b7c4",
+    "#d1477f", "#7a8b3d", "#6d6df0", "#c98a4b", "#5aa469", "#a05fb0",
+)
 
 
 class ThemeNotifier(QObject):
