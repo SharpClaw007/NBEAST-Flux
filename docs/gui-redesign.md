@@ -15,6 +15,12 @@
 > a dedicated Compare *study* kind (compare stays on the Saved-runs right-click); the
 > CAD import stays its working off-screen-preview dialog rather than a sheet-wizard.
 
+> **Superseded in part (2026-12).** The "native macOS polish, not a custom theme" look
+> below, and principle 5's "native, not novel" for *appearance*, are replaced by the
+> app-wide theme in `docs/superpowers/specs/2026-12-01-guided-ui-redesign-design.md`
+> (dark by default, light variant, View ▸ Appearance). The macOS keyboard and menu
+> conventions in principle 5 still stand.
+
 ---
 
 
