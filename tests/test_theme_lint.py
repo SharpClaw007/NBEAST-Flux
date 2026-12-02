@@ -22,3 +22,7 @@ def test_no_colour_literals_outside_theme():
            for n, line in enumerate(p.read_text().splitlines(), 1)
            if not line.lstrip().startswith("#") and (HEX.search(line) or NAMED.search(line))]
     assert not bad, bad
+
+
+def test_migration_is_complete():
+    assert PENDING == set()

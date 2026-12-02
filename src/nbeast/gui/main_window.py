@@ -223,6 +223,20 @@ class MainWindow(QMainWindow):
         messages_action.triggered.connect(
             lambda: self.messages.toggle.setChecked(not self.messages.toggle.isChecked()))
         view_menu.addAction(messages_action)
+        view_menu.addSeparator()
+        from PySide6.QtGui import QActionGroup
+
+        appearance = view_menu.addMenu("Appearance")
+        group = QActionGroup(self)
+        group.setExclusive(True)
+        self.theme_actions: dict[str, QAction] = {}
+        for name, label in (("dark", "Dark"), ("light", "Light")):
+            action = QAction(label, self, checkable=True)
+            action.setChecked(theme.current().name == name)
+            action.triggered.connect(lambda _c=False, n=name: self._set_theme(n))
+            group.addAction(action)
+            appearance.addAction(action)
+            self.theme_actions[name] = action
 
         help_menu = self.menuBar().addMenu("&Help")
         about_action = QAction("About NBEAST", self)
@@ -279,6 +293,13 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(hint)
 
     # ---- construction -----------------------------------------------------
+    def _set_theme(self, name: str) -> None:
+        """Switch the whole app's theme live and remember the choice."""
+        from PySide6.QtWidgets import QApplication
+
+        theme.apply(QApplication.instance(), name)
+        theme.save_name(name)
+
     def _apply_action_icons(self, _name: str = "") -> None:
         for action, name in self._icon_actions:
             action.setIcon(theme.icon(name))

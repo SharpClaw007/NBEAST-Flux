@@ -16,7 +16,8 @@ def qapp():
 
     app = QApplication.instance() or QApplication([])
     yield app
-    app.setStyleSheet("")
+    app.setStyleSheet("")                       # don't leak the theme into other modules
+    app.setPalette(app.style().standardPalette())
 
 
 @pytest.fixture(autouse=True)
@@ -245,3 +246,31 @@ def test_tree_groups_have_icons(qapp, tmp_path):
     win.set_template("Pin cell")
     assert not win.model_tree.topLevelItem(0).icon(0).isNull()
     win.close()
+
+
+# ---- Task 7: live switch + export safety --------------------------------------
+def test_view_menu_switches_theme_live(qapp, tmp_path, settings):
+    from PySide6.QtGui import QPalette
+
+    from nbeast.gui.main_window import MainWindow
+
+    win = MainWindow(run_root=tmp_path, project_dir=tmp_path / "p")
+    win.set_template("Pin cell")
+    assert win.theme_actions["dark"].isChecked()
+    win.theme_actions["light"].trigger()
+    assert theme.current().name == "light" and theme.saved_name() == "light"
+    assert qapp.palette().color(QPalette.Window).name() == theme.LIGHT.bg
+    assert win.geometry_view.grab().toImage().pixelColor(2, 2).name() == theme.LIGHT.canvas
+    assert win.monitor._k_plot.backgroundBrush().color().name() == theme.LIGHT.canvas
+    assert not win.theme_actions["dark"].isChecked()
+    win.close()
+
+
+def test_export_modules_do_not_use_theme():
+    from pathlib import Path
+
+    import nbeast.gui
+
+    gui = Path(nbeast.gui.__file__).parent
+    for name in ("report.py", "render.py"):
+        assert "theme" not in (gui / name).read_text()
