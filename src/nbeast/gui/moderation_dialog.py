@@ -126,30 +126,25 @@ class ModerationDialog(QDialog):
         layout.addWidget(self.status)
 
         self.k_plot = self._make_plot("k-effective")
-        self.k_plot.addLine(y=1.0, pen=pg.mkPen("#c0392b", style=Qt.DashLine))  # critical
-        self.k_curve = self.k_plot.plot(
-            [], [], pen=pg.mkPen("#1f77b4", width=2), symbol="o", symbolSize=6,
-            symbolBrush="#1f77b4", symbolPen="#1f77b4",
-        )
+        theme.bind_pen(self.k_plot.addLine(y=1.0), "danger", style=Qt.DashLine)  # critical
+        self.k_curve = self.k_plot.plot([], [], symbol="o", symbolSize=6)
+        theme.bind_pen(self.k_curve, 0, width=2)
+        theme.bind_symbols(self.k_curve, 0)
         layout.addWidget(self.k_plot, stretch=1)
 
         self.m_plot = self._make_plot("source power ∝ M = 1/(1−k)")
         self.m_plot.setLogMode(y=True)
         self.m_plot.setXLink(self.k_plot)
-        self.m_curve = self.m_plot.plot(
-            [], [], pen=pg.mkPen("#e67e22", width=2), symbol="o", symbolSize=6,
-            symbolBrush="#e67e22", symbolPen="#e67e22",
-        )
+        self.m_curve = self.m_plot.plot([], [], symbol="o", symbolSize=6)
+        theme.bind_pen(self.m_curve, 1, width=2)
+        theme.bind_symbols(self.m_curve, 1)
         layout.addWidget(self.m_plot, stretch=1)
 
     def _make_plot(self, ylabel: str) -> pg.PlotWidget:
         plot = pg.PlotWidget()
-        plot.setBackground("w")
+        theme.style_plot(plot)
         plot.setLabel("left", ylabel)
         plot.showGrid(x=True, y=True, alpha=0.25)
-        for name in ("left", "bottom"):
-            plot.getAxis(name).setPen("#666")
-            plot.getAxis(name).setTextPen("#333")
         return plot
 
     # ---- reactions --------------------------------------------------------

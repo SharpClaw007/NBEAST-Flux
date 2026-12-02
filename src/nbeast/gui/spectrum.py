@@ -23,7 +23,7 @@ class SpectrumView(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
 
         self._plot = pg.PlotWidget()
-        self._plot.setBackground("w")
+        theme.style_plot(self._plot)
         self._plot.setLogMode(x=True, y=False)  # log energy axis
         self._plot.setTitle("Flux energy spectrum")
         self._plot.setLabel("bottom", "energy (eV)")
@@ -32,9 +32,11 @@ class SpectrumView(QWidget):
         # ±1σ uncertainty band (drawn under the mean curve).
         self._lo = self._plot.plot([], [], pen=None)
         self._hi = self._plot.plot([], [], pen=None)
-        self._band = pg.FillBetweenItem(self._lo, self._hi, brush=(31, 119, 180, 60))
+        self._band = pg.FillBetweenItem(self._lo, self._hi)
+        theme.bind_brush(self._band, 0, alpha=60)
         self._plot.addItem(self._band)
-        self._curve = self._plot.plot([], [], pen=pg.mkPen(width=2))
+        self._curve = self._plot.plot([], [])
+        theme.bind_pen(self._curve, 0, width=2)
         layout.addWidget(self._plot)
 
         caption = QLabel(_CAPTION)

@@ -150,11 +150,13 @@ class DepletionDialog(QDialog):
         layout.addWidget(self.status)
 
         self.plot = pg.PlotWidget()
+        theme.style_plot(self.plot)
         self.plot.setLabel("left", "k-effective")
         self.plot.setLabel("bottom", "burnup time", units="days")
-        self.plot.addLine(y=1.0, pen=pg.mkPen("#888", style=pg.QtCore.Qt.DashLine))
-        self._curve = self.plot.plot([], [], pen=pg.mkPen("#1f77b4", width=2),
-                                     symbol="o", symbolSize=6)
+        theme.bind_pen(self.plot.addLine(y=1.0), "muted", style=pg.QtCore.Qt.DashLine)
+        self._curve = self.plot.plot([], [], symbol="o", symbolSize=6)
+        theme.bind_pen(self._curve, 0, width=2)
+        theme.bind_symbols(self._curve, 0)
         layout.addWidget(self.plot, stretch=1)
 
         self.table = QTableWidget(0, 2)

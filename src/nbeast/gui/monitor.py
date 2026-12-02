@@ -39,23 +39,25 @@ class ConvergenceMonitor(QWidget):
         layout.addWidget(self._note)
 
         self._k_plot = pg.PlotWidget()
-        self._k_plot.setBackground("w")
+        theme.style_plot(self._k_plot)
         self._k_plot.setTitle("k-effective convergence")
         self._k_plot.setLabel("left", "k-effective")
         self._k_plot.showGrid(x=True, y=True, alpha=0.3)
-        self._k_curve = self._k_plot.plot([], [], pen=pg.mkPen(width=2), symbol="o", symbolSize=4)
+        self._k_curve = self._k_plot.plot([], [], symbol="o", symbolSize=4)
+        theme.bind_pen(self._k_curve, 0, width=2)
+        theme.bind_symbols(self._k_curve, 0)
         layout.addWidget(self._k_plot, stretch=1)
 
         self._h_plot = pg.PlotWidget()
-        self._h_plot.setBackground("w")
+        theme.style_plot(self._h_plot)
         self._h_plot.setTitle("Shannon entropy (fission-source convergence)")
         self._h_plot.setLabel("bottom", "batch")
         self._h_plot.setLabel("left", "entropy (bits)")
         self._h_plot.showGrid(x=True, y=True, alpha=0.3)
         self._h_plot.setXLink(self._k_plot)  # share the batch axis
-        self._h_curve = self._h_plot.plot(
-            [], [], pen=pg.mkPen("#c0392b", width=2), symbol="o", symbolSize=3
-        )
+        self._h_curve = self._h_plot.plot([], [], symbol="o", symbolSize=3)
+        theme.bind_pen(self._h_curve, 1, width=2)
+        theme.bind_symbols(self._h_curve, 1)
         layout.addWidget(self._h_plot, stretch=1)
 
         caption = QLabel(_CAPTION)
@@ -104,10 +106,8 @@ class ConvergenceMonitor(QWidget):
         if n_inactive <= 0:
             return
         for plot in (self._k_plot, self._h_plot):
-            line = pg.InfiniteLine(
-                pos=n_inactive + 0.5, angle=90,
-                pen=pg.mkPen("#888", style=Qt.DashLine),
-            )
+            line = pg.InfiniteLine(pos=n_inactive + 0.5, angle=90)
+            theme.bind_pen(line, "muted", style=Qt.DashLine)
             plot.addItem(line)
             self._inactive_lines.append((plot, line))
 

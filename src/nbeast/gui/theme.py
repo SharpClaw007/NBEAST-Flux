@@ -333,3 +333,83 @@ def saved_name() -> str:
 
 def save_name(name: str) -> None:
     _settings().setValue(_SETTINGS_KEY, name)
+
+
+# ---- plots ----------------------------------------------------------------------
+# Plots and plot items register here (weakly) so a theme switch restyles what is already
+# on screen. Each binding is (weakref to the object, function that restyles it).
+import weakref  # noqa: E402
+
+_bindings: list[tuple[weakref.ref, object]] = []
+_hooked = False
+
+
+def _bind(obj, restyle) -> None:
+    """Style ``obj`` now and again on every theme change, for as long as it lives."""
+    global _hooked
+    restyle(obj)
+    _bindings.append((weakref.ref(obj), restyle))
+    if not _hooked:
+        notifier().changed.connect(_restyle_all)
+        _hooked = True
+
+
+def _restyle_all(_name: str = "") -> None:
+    alive = []
+    for ref, restyle in _bindings:
+        obj = ref()
+        if obj is None:
+            continue
+        try:
+            restyle(obj)
+        except RuntimeError:        # the Qt object behind the wrapper is already deleted
+            continue
+        alive.append((ref, restyle))
+    _bindings[:] = alive
+
+
+def _style_plot_now(plot) -> None:
+    import pyqtgraph as pg
+
+    p = current()
+    plot.setBackground(p.canvas)
+    item = plot.getPlotItem()
+    for name in ("left", "bottom", "right", "top"):
+        axis = item.getAxis(name)
+        axis.setPen(pg.mkPen(p.line))
+        axis.setTextPen(pg.mkPen(p.muted))
+    if item.legend is not None:
+        item.legend.setLabelTextColor(p.text)
+        item.legend.update()
+
+
+def style_plot(plot) -> None:
+    """Theme a ``pg.PlotWidget`` (background, axes, tick + label text, legend)."""
+    _bind(plot, _style_plot_now)
+
+
+def bind_pen(item, key: str | int, **pen_kwargs) -> None:
+    """Give a curve or line its pen from a palette field name or a series index."""
+    import pyqtgraph as pg
+
+    _bind(item, lambda it: it.setPen(pg.mkPen(_resolve(key), **pen_kwargs)))
+
+
+def bind_symbols(item, key: str | int) -> None:
+    """Give a curve's point symbols their pen + fill from the palette."""
+    def restyle(it):
+        it.setSymbolPen(color(key))
+        it.setSymbolBrush(color(key))
+
+    _bind(item, restyle)
+
+
+def brush(key: str | int, alpha: int = 255):
+    from PySide6.QtGui import QBrush
+
+    return QBrush(color(key, alpha))
+
+
+def bind_brush(item, key: str | int, alpha: int = 255) -> None:
+    """Give a filled item (e.g. an uncertainty band) its fill from the palette."""
+    _bind(item, lambda it: it.setBrush(brush(key, alpha)))

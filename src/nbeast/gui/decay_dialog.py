@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 )
 
 from nbeast.core import data_uncertainty, decay
+from . import theme
 from .uikit import make_selectable
 
 
@@ -124,6 +125,7 @@ class DecayDialog(QDialog):
 
     def _plot(self, ylabel: str) -> pg.PlotWidget:
         p = pg.PlotWidget()
+        theme.style_plot(p)
         p.setLabel("bottom", "cooling time (s)")
         p.setLabel("left", ylabel)
         p.setLogMode(x=True, y=True)
@@ -186,8 +188,8 @@ class DecayDialog(QDialog):
         act = np.asarray(res["activity_bq"][1:])
         self.heat_plot.clear(); self.act_plot.clear()
         if (heat > 0).any():
-            self.heat_plot.plot(t, np.clip(heat, 1e-30, None), pen=pg.mkPen("#c0392b", width=2))
-        self.act_plot.plot(t, np.clip(act, 1e-30, None), pen=pg.mkPen("#1a6dd1", width=2))
+            theme.bind_pen(self.heat_plot.plot(t, np.clip(heat, 1e-30, None)), "danger", width=2)
+        theme.bind_pen(self.act_plot.plot(t, np.clip(act, 1e-30, None)), 0, width=2)
 
         # headline: decay heat at shutdown + a few cooling milestones' top nuclides
         top0 = res["top_nuclides"][1][0][0] if res["top_nuclides"][1] else "—"
@@ -254,9 +256,10 @@ class DecayDialog(QDialog):
         std = np.asarray(bands["activity_std"][1:])
         lo = np.clip(mean - std, 1e-30, None)
         hi = np.clip(mean + std, 1e-30, None)
-        c_lo = self.act_plot.plot(t, lo, pen=pg.mkPen("#1a6dd1", width=0))
-        c_hi = self.act_plot.plot(t, hi, pen=pg.mkPen("#1a6dd1", width=0))
-        band = pg.FillBetweenItem(c_lo, c_hi, brush=pg.mkBrush(26, 109, 209, 60))
+        c_lo = self.act_plot.plot(t, lo, pen=None)
+        c_hi = self.act_plot.plot(t, hi, pen=None)
+        band = pg.FillBetweenItem(c_lo, c_hi)
+        theme.bind_brush(band, 0, alpha=60)
         self.act_plot.addItem(band)
         base = self.status.text().split("   ·   computing")[0].split("   ·   nuclear-data")[0]
         self.status.setText(

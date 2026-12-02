@@ -34,6 +34,7 @@ class FluxViewport(QWidget):
         self._layout.addWidget(caption)
 
         self._interactor = None
+        theme.notifier().changed.connect(self._apply_theme)
         self._vtk_path: str | None = None
         self._scalar = "flux"
         self._title = "Flux"
@@ -88,7 +89,7 @@ class FluxViewport(QWidget):
     @staticmethod
     def _material_legend_entries(colors, labels):
         """Collapse per-solid (colour, label) into unique legend rows with counts:
-        [(text, colour), …] e.g. ('HEU (×2)', '#c9a227')."""
+        [(text, colour), …] e.g. ('HEU (×2)', <hex colour>)."""
         if not labels:
             return []
         from collections import OrderedDict
@@ -107,7 +108,7 @@ class FluxViewport(QWidget):
             return
         interactor.add_legend(
             [[text, colour] for text, colour in entries],
-            bcolor="white", border=True, face="rectangle",
+            bcolor=theme.current().panel, border=True, face="rectangle",
             size=(0.28, 0.04 + 0.045 * len(entries)), loc="upper left",
         )
 
@@ -221,7 +222,19 @@ class FluxViewport(QWidget):
             self._interactor = QtInteractor(self)
             self._layout.insertWidget(0, self._interactor)  # above the caption
             self._placeholder.hide()
+            self._apply_theme()
         return self._interactor
+
+    def _apply_theme(self, _name: str = "") -> None:
+        """Match the 3D scene's background + text to the app theme (also on a switch)."""
+        if self._interactor is None:
+            return
+        palette = theme.current()
+        try:
+            self._interactor.theme.font.color = palette.text
+            self._interactor.set_background(palette.canvas)
+        except Exception:  # noqa: BLE001 — cosmetic; never break the viewport over a colour
+            pass
 
     def finalize(self) -> None:
         """Release the VTK interactor's GL/render-window resources. Call before this

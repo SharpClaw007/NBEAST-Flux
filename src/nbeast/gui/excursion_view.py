@@ -191,18 +191,20 @@ class ExcursionView(QWidget):
         root.addWidget(self._kinetics_line)
 
         # -- hero plot --
-        pg.setConfigOptions(antialias=True, background=None, foreground="#333")
+        pg.setConfigOptions(antialias=True)
         self._plot = pg.PlotWidget()
+        theme.style_plot(self._plot)
         self._plot.setLabel("bottom", "time")
         self._plot.setLabel("left", "power (W)")
         self._plot.setLogMode(x=False, y=True)
         self._plot.getAxis("left").enableAutoSIPrefix(False)   # log axis shows 10ⁿ, not ×1e12
         self._plot.showGrid(x=True, y=True, alpha=0.25)
-        self._curve = self._plot.plot([], [], pen=pg.mkPen(brand.CYAN, width=2))
+        self._curve = self._plot.plot([], [])
+        theme.bind_pen(self._curve, "accent", width=2)
         self._marker = self._plot.plot([], [], symbol="o", symbolBrush=brand.SPARK,
                                        symbolSize=11, pen=None)
-        self._cursor = pg.InfiniteLine(angle=90, movable=False,
-                                       pen=pg.mkPen("#c0392b", style=Qt.DashLine))
+        self._cursor = pg.InfiniteLine(angle=90, movable=False)
+        theme.bind_pen(self._cursor, "danger", style=Qt.DashLine)
         self._cursor.hide()
         self._plot.addItem(self._cursor)
         self._plot.scene().sigMouseMoved.connect(self._on_hover)

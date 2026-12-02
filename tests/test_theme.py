@@ -143,3 +143,48 @@ def test_main_window_builds_without_apply(qapp, tmp_path):
         win._set_freshness(state)
         assert win._fresh_badge.property("role") == role
     win.close()
+
+
+# ---- Task 4: plots follow the theme ------------------------------------------
+def test_style_plot_follows_theme(qapp):
+    import pyqtgraph as pg
+
+    plot = pg.PlotWidget()
+    theme.style_plot(plot)
+    assert plot.backgroundBrush().color().name() == theme.DARK.canvas
+    theme.set_current("light")
+    assert plot.backgroundBrush().color().name() == theme.LIGHT.canvas
+
+
+def test_bind_pen_follows_theme(qapp):
+    import pyqtgraph as pg
+
+    plot = pg.PlotWidget()
+    curve = plot.plot([0, 1], [0, 1])
+    theme.bind_pen(curve, 0, width=2)
+    assert curve.opts["pen"].color().name() == theme.DARK.series[0]
+    theme.set_current("light")
+    assert curve.opts["pen"].color().name() == theme.LIGHT.series[0]
+    line = plot.addLine(y=1.0)
+    theme.bind_pen(line, "danger")
+    assert line.pen.color().name() == theme.LIGHT.danger
+
+
+def test_dead_plots_do_not_break_switching(qapp):
+    import gc
+
+    import pyqtgraph as pg
+
+    plot = pg.PlotWidget()
+    theme.style_plot(plot)
+    del plot
+    gc.collect()
+    theme.set_current("light")
+    theme.set_current("dark")       # must not raise
+
+
+def test_convergence_monitor_uses_theme(qapp):
+    from nbeast.gui.monitor import ConvergenceMonitor
+
+    mon = ConvergenceMonitor()
+    assert mon._k_plot.backgroundBrush().color().name() == theme.DARK.canvas

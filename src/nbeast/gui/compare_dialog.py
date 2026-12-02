@@ -26,8 +26,7 @@ from PySide6.QtWidgets import (
 from nbeast.core import compare
 from . import theme
 
-_PEN_A = pg.mkPen("#1f77b4", width=2)
-_PEN_B = pg.mkPen("#d62728", width=2)
+_SERIES_A, _SERIES_B = 0, 4          # theme plot-series indices for runs A and B
 
 
 class CompareDialog(QDialog):
@@ -103,10 +102,12 @@ class CompareDialog(QDialog):
         plot.setLabel("bottom", "energy", units="eV")
         plot.setLabel("left", "flux per lethargy (a.u.)")
         plot.addLegend()
-        for record, pen, name in ((record_a, _PEN_A, "A"), (record_b, _PEN_B, "B")):
+        theme.style_plot(plot)
+        for record, series, name in ((record_a, _SERIES_A, "A"), (record_b, _SERIES_B, "B")):
             mids, per_lethargy = self._spectrum(record)
             if mids is not None:
-                plot.plot(mids, per_lethargy, pen=pen, name=f"{name}: {record.title()}")
+                curve = plot.plot(mids, per_lethargy, name=f"{name}: {record.title()}")
+                theme.bind_pen(curve, series, width=2)
         return plot
 
     def _spectrum(self, record):

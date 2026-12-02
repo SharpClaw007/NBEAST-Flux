@@ -288,16 +288,12 @@ class SweepDialog(QDialog):
 
         # --- results plot (light, matches the rest of the app) ---
         self.plot = pg.PlotWidget()
-        self.plot.setBackground("w")
+        theme.style_plot(self.plot)
         self.plot.setLabel("left", "k-effective")
         self.plot.showGrid(x=True, y=True, alpha=0.25)
-        for name in ("left", "bottom"):
-            self.plot.getAxis(name).setPen("#666")
-            self.plot.getAxis(name).setTextPen("#333")
-        self._curve = self.plot.plot(
-            [], [], pen=pg.mkPen("#1f77b4", width=2),
-            symbol="o", symbolSize=7, symbolBrush="#1f77b4", symbolPen="#1f77b4",
-        )
+        self._curve = self.plot.plot([], [], symbol="o", symbolSize=7)
+        theme.bind_pen(self._curve, 0, width=2)
+        theme.bind_symbols(self._curve, 0)
         layout.addWidget(self.plot, stretch=1)
 
         self.table = QTableWidget(0, 3)
@@ -453,7 +449,7 @@ class SweepDialog(QDialog):
             if isinstance(item, pg.InfiniteLine):
                 self.plot.removeItem(item)
         if self._target is not None:
-            self.plot.addLine(y=self._target, pen=pg.mkPen("#888", style=Qt.DashLine))
+            theme.bind_pen(self.plot.addLine(y=self._target), "muted", style=Qt.DashLine)
 
     def _on_point(self, x: float, k: float, std: float) -> None:
         self._points.append((x, k, std))
