@@ -233,6 +233,7 @@ QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 4px; color:
 
 QLabel[role="muted"] { color: $muted; }
 QLabel[role="caption"] { color: $muted; padding: 4px; }
+QLabel[role="small"] { color: $muted; font-size: 11px; }
 QLabel[role="good"] { color: $good; }
 QLabel[role="warning"] { color: $warning; }
 QLabel[role="danger"] { color: $danger; }

@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 )
 
 from nbeast.core import compare
+from . import theme
 
 _PEN_A = pg.mkPen("#1f77b4", width=2)
 _PEN_B = pg.mkPen("#d62728", width=2)
@@ -55,7 +56,7 @@ class CompareDialog(QDialog):
                 "the same realization. Their Δk is round-off, not a statistical comparison. "
                 "Re-run one with a new seed (🎲) for an independent result.")
             warn.setWordWrap(True)
-            warn.setStyleSheet("color:#a15c00;")
+            theme.set_role(warn, "warning")
             layout.addWidget(warn)
 
         layout.addWidget(QLabel("Parameter diff (changed first):"))

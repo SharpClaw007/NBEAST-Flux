@@ -129,3 +129,17 @@ def test_stylesheet_has_every_role():
                  "badge-good", "badge-warning", "badge-danger", "badge-neutral", "card",
                  "banner-warning"):
         assert f'role="{role}"' in sheet
+
+
+# ---- Task 3: roles on real widgets -------------------------------------------
+def test_main_window_builds_without_apply(qapp, tmp_path):
+    from nbeast.gui.main_window import MainWindow
+
+    qapp.setStyleSheet("")
+    win = MainWindow(run_root=tmp_path, project_dir=tmp_path / "p")
+    win.set_template("Pin cell")
+    for state, role in (("fresh", "badge-good"), ("stale", "badge-warning"),
+                        ("saved", "badge-neutral"), ("none", "badge-neutral")):
+        win._set_freshness(state)
+        assert win._fresh_badge.property("role") == role
+    win.close()

@@ -25,11 +25,15 @@ def _win(tmp_path):
 def test_buttons_exist_and_are_colored(qapp, tmp_path):
     from PySide6.QtWidgets import QPushButton
 
+    from nbeast.gui import theme
+
     win = _win(tmp_path)
     assert isinstance(win.run_button, QPushButton)
     assert isinstance(win.stop_button, QPushButton)
-    assert "34c759" in win.run_button.styleSheet().lower()      # system green
-    assert "ff3b30" in win.stop_button.styleSheet().lower()     # system red
+    assert win.run_button.property("role") == "run"
+    assert win.stop_button.property("role") == "stop"
+    sheet = theme.build_stylesheet(theme.current())
+    assert "#34c759" in sheet and "#ff3b30" in sheet            # system green / red
     assert "Run" in win.run_button.text() and "Stop" in win.stop_button.text()
     win.close()
 

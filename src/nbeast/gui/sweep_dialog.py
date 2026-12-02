@@ -38,6 +38,7 @@ from .uikit import make_selectable
 
 from nbeast.core.runner import Runner
 from nbeast.core.sweep import CriticalitySearch, sweep_values
+from . import theme
 
 
 # ---- off-thread driver ----------------------------------------------------
@@ -282,7 +283,7 @@ class SweepDialog(QDialog):
         self.status = QLabel("Ready.")
         make_selectable(self.status)
         self.status.setWordWrap(True)
-        self.status.setStyleSheet("color: #555;")
+        theme.set_role(self.status, "muted")
         layout.addWidget(self.status)
 
         # --- results plot (light, matches the rest of the app) ---

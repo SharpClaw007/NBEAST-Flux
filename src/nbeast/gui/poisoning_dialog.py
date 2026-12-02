@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 from .uikit import make_selectable
 
 from nbeast.core import poisons, reactivity
+from . import theme
 
 # The 3 evaluations, in run order.
 _CASES = ("clean", "+ Sm-149", "+ Xe-135 & Sm-149")
@@ -137,7 +138,7 @@ class PoisoningDialog(QDialog):
             "cross sections spectrum-averaged over the clean run's own flux."
         )
         intro.setWordWrap(True)
-        intro.setStyleSheet("color: #555;")
+        theme.set_role(intro, "muted")
         layout.addWidget(intro)
 
         form = QFormLayout()
@@ -180,7 +181,7 @@ class PoisoningDialog(QDialog):
         self.status = QLabel("Ready.")
         make_selectable(self.status)
         self.status.setWordWrap(True)
-        self.status.setStyleSheet("color: #555;")
+        theme.set_role(self.status, "muted")
         layout.addWidget(self.status)
 
         self.result = QLabel("")
@@ -284,7 +285,7 @@ class PoisoningDialog(QDialog):
             f"<tr><td><b>Total poison worth</b></td><td><b>{total:+.0f} pcm</b></td>"
             f"<td></td></tr>"
             "</table>"
-            f"<p style='color:#777'>{note} Typical reference: Xe-135 ≈ −2600 to −3000 pcm, "
+            f"<p style='color:{theme.current().muted}'>{note} Typical reference: Xe-135 ≈ −2600 to −3000 pcm, "
             "Sm-149 ≈ −900 to −1300 pcm.</p>"
         )
         self.status.setText("Done.")

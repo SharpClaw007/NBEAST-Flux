@@ -120,9 +120,13 @@ def test_no_clear_while_running(qapp, tmp_path):
 
 
 def test_all_badge_states_have_style(qapp, tmp_path):
+    from nbeast.gui import theme
+
     w = _win(tmp_path)
     for state in ("none", "running", "fresh", "stale", "saved"):
         w._set_freshness(state)
-        assert w._fresh_badge.text() and "color:" in w._fresh_badge.styleSheet()
+        role = w._fresh_badge.property("role")
+        assert w._fresh_badge.text() and role.startswith("badge-")
+        assert f'role="{role}"' in theme.build_stylesheet(theme.current())   # the theme styles it
         assert w._fresh_badge.toolTip()
     w.close()

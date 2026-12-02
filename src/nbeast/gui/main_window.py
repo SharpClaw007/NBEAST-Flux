@@ -14,7 +14,7 @@ import tempfile
 from pathlib import Path
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QAction, QColor
+from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -39,6 +39,7 @@ from PySide6.QtWidgets import (
 from nbeast.core import cad, materials, specs, tallies
 from nbeast.core.project import Project
 
+from . import theme
 from .monitor import ConvergenceMonitor
 from .run_controller import RunController
 from .spectrum import SpectrumView
@@ -48,22 +49,6 @@ _GROUPS = ("Materials", "Geometry")
 CAD_TEMPLATE = "Custom CAD (DAGMC)"   # a template entry that drives the CAD import flow
 
 
-# Prominent macOS-style Run (system green) / Stop (system red) toolbar buttons: filled,
-# rounded, white text, with hover/pressed/disabled states. Scoped to the button itself.
-def _action_button_qss(base: str, hover: str, pressed: str, disabled_bg: str) -> str:
-    return f"""
-        QPushButton {{
-            background-color: {base}; color: white; border: none;
-            border-radius: 6px; padding: 5px 14px; font-weight: 600; font-size: 13px;
-        }}
-        QPushButton:hover {{ background-color: {hover}; }}
-        QPushButton:pressed {{ background-color: {pressed}; }}
-        QPushButton:disabled {{ background-color: {disabled_bg}; color: rgba(255,255,255,0.85); }}
-    """
-
-
-_RUN_BUTTON_QSS = _action_button_qss("#34c759", "#2fb350", "#28a745", "#a7dfb5")
-_STOP_BUTTON_QSS = _action_button_qss("#ff3b30", "#e5342a", "#cc2e25", "#f2b3af")
 FIELD_TITLES = {
     "flux": "Scalar flux",
     "fission": "Fission rate",
@@ -289,11 +274,11 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(hint)
 
     # ---- construction -----------------------------------------------------
-    def _make_action_button(self, action, qss: str, text: str):
+    def _make_action_button(self, action, role: str, text: str):
         """A toolbar QPushButton that mirrors ``action`` (click, enabled, tooltip) —
-        so the styled green/red button and the ⌘-shortcut action stay in lockstep."""
+        so the themed green/red button and the ⌘-shortcut action stay in lockstep."""
         button = QPushButton(text)
-        button.setStyleSheet(qss)
+        theme.set_role(button, role)
         button.setCursor(Qt.PointingHandCursor)
         button.setToolTip(action.toolTip())
         button.setEnabled(action.isEnabled())
@@ -330,9 +315,9 @@ class MainWindow(QMainWindow):
         self.addAction(self.stop_action)
 
         self.run_button = self._make_action_button(
-            self.run_action, _RUN_BUTTON_QSS, " ▶  Run ")
+            self.run_action, "run", " ▶  Run ")
         self.stop_button = self._make_action_button(
-            self.stop_action, _STOP_BUTTON_QSS, " ■  Stop ")
+            self.stop_action, "stop", " ■  Stop ")
         tb.addWidget(self.run_button)
         tb.addWidget(self.stop_button)
 
@@ -539,22 +524,21 @@ class MainWindow(QMainWindow):
 
     # ---- result freshness (is what's on screen the current config?) --------
     _FRESHNESS = {
-        # state -> (label, text colour, background)
-        "none":    ("Not simulated",           "#7a7a7a", "#eeeeee"),
-        "running": ("Simulating…",             "#1a6dd1", "#e3efff"),
-        "fresh":   ("Results current",         "#1f9d4d", "#e4f6ea"),
-        "stale":   ("Config changed — re-run", "#a15c00", "#fbecd2"),
-        "saved":   ("Viewing saved run",       "#4a5568", "#e9edf3"),
+        # state -> (label, theme role)
+        "none":    ("Not simulated",           "badge-neutral"),
+        "running": ("Simulating…",             "badge-neutral"),
+        "fresh":   ("Results current",         "badge-good"),
+        "stale":   ("Config changed — re-run", "badge-warning"),
+        "saved":   ("Viewing saved run",       "badge-neutral"),
     }
 
     def _set_freshness(self, state: str) -> None:
         self._freshness = state
         if not hasattr(self, "_fresh_badge"):
             return
-        label, fg, bg = self._FRESHNESS[state]
+        label, role = self._FRESHNESS[state]
         self._fresh_badge.setText(f"●  {label}")
-        self._fresh_badge.setStyleSheet(
-            f"color:{fg}; background:{bg}; border-radius:7px; padding:3px 10px; font-weight:600;")
+        theme.set_role(self._fresh_badge, role)
         self._fresh_badge.setToolTip({
             "none": "This configuration hasn't been simulated yet — press Run.",
             "running": "A simulation is in progress.",
@@ -1260,7 +1244,7 @@ class MainWindow(QMainWindow):
             ok = mspec.is_available(available)
             combo.addItem(mspec.label if ok else f"{mspec.label} — needs data", mspec.key)
             if not ok:
-                combo.setItemData(combo.count() - 1, QColor("#999"), Qt.ForegroundRole)
+                combo.setItemData(combo.count() - 1, theme.color("disabled"), Qt.ForegroundRole)
         combo.setCurrentIndex(keys.index(current) if current in keys else 0)
 
         completer = combo.completer()

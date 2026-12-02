@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 from .uikit import make_selectable
 
 from nbeast.core import depletion
+from . import theme
 
 _GUIDE = (
     "<b>Depletion / burnup is an optional add-on.</b><br><br>"
@@ -62,7 +63,7 @@ class DepletionSetupDialog(QDialog):
 
         self.status = QLabel(self._status_text())
         make_selectable(self.status)
-        self.status.setStyleSheet("color: #555; padding: 4px;")
+        theme.set_role(self.status, "caption")
         layout.addWidget(self.status)
 
         select_btn = QPushButton("Select depletion chain file…")

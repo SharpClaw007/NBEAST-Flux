@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
 )
 
 from nbeast.core import kinetics as K
-from . import brand
+from . import brand, theme
 from .uikit import make_selectable
 
 # Reference criticality events, in total fissions, for the yield scale bar.
@@ -132,9 +132,8 @@ class _Gauge(QFrame):
         self._value = QLabel("—")
         vf = self._value.font(); vf.setPointSize(vf.pointSize() + 5); vf.setBold(True)
         self._value.setFont(vf)
-        self._value.setStyleSheet("color:#1a2330;")
         self._label = QLabel(label)
-        self._label.setStyleSheet("color:#6b7683;font-size:11px;")
+        theme.set_role(self._label, "small")
         lay.addWidget(self._value)
         lay.addWidget(self._label)
 
@@ -187,7 +186,7 @@ class ExcursionView(QWidget):
 
         # measured kinetics inputs (β_eff, Λ, feedback) — shows they're first-principles
         self._kinetics_line = QLabel("")
-        self._kinetics_line.setStyleSheet("color:#6b7683;font-size:11px;")
+        theme.set_role(self._kinetics_line, "small")
         make_selectable(self._kinetics_line)
         root.addWidget(self._kinetics_line)
 
@@ -219,7 +218,7 @@ class ExcursionView(QWidget):
         self._play_btn.clicked.connect(self._toggle_play)
         controls.addWidget(self._play_btn, 0, 0, 1, 1)
         self._readout = QLabel("")
-        self._readout.setStyleSheet("color:#555;")
+        theme.set_role(self._readout, "muted")
         controls.addWidget(self._readout, 0, 1, 1, 3)
 
         self._sliders: dict[str, QSlider] = {}
@@ -236,7 +235,7 @@ class ExcursionView(QWidget):
 
         self._warnings = QLabel("")
         self._warnings.setWordWrap(True)
-        self._warnings.setStyleSheet("color:#a15c00;")
+        theme.set_role(self._warnings, "warning")
         make_selectable(self._warnings)
         root.addWidget(self._warnings)
 

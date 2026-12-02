@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
+from . import theme
 from .uikit import make_selectable
 
 from nbeast.core import depletion
@@ -87,9 +88,7 @@ class DepletionDialog(QDialog):
         )
         banner.setWordWrap(True)
         banner.setTextFormat(Qt.RichText)
-        banner.setStyleSheet(
-            "background:#5a4a00; color:#ffe9a8; border:1px solid #8a7300;"
-            "border-radius:4px; padding:6px;")
+        theme.set_role(banner, "banner-warning")
         layout.addWidget(banner)
 
         form = QFormLayout()

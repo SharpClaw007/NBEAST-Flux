@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 import pyqtgraph as pg
+from . import theme
 from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
 _CAPTION = (
@@ -38,7 +39,7 @@ class SpectrumView(QWidget):
 
         caption = QLabel(_CAPTION)
         caption.setWordWrap(True)
-        caption.setStyleSheet("color: #555; padding: 4px;")
+        theme.set_role(caption, "caption")
         layout.addWidget(caption)
 
         self._has_data = False

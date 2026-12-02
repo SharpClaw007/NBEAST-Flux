@@ -30,6 +30,7 @@ from nbeast.core import reactivity
 from nbeast.core.sweep import sweep_values
 
 from .sweep_dialog import SweepController
+from . import theme
 
 
 class ModerationDialog(QDialog):
@@ -65,7 +66,7 @@ class ModerationDialog(QDialog):
             "crossing (above it the reactor is self-sustaining — power is operational)."
         )
         intro.setWordWrap(True)
-        intro.setStyleSheet("color: #555;")
+        theme.set_role(intro, "muted")
         layout.addWidget(intro)
 
         top = QHBoxLayout()
@@ -121,7 +122,7 @@ class ModerationDialog(QDialog):
         self.status = QLabel("Ready.")
         make_selectable(self.status)
         self.status.setWordWrap(True)
-        self.status.setStyleSheet("color: #555;")
+        theme.set_role(self.status, "muted")
         layout.addWidget(self.status)
 
         self.k_plot = self._make_plot("k-effective")

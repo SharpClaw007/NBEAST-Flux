@@ -12,6 +12,7 @@ not expose it — see docs/phase0-notes.md).
 from __future__ import annotations
 
 import pyqtgraph as pg
+from . import theme
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
@@ -33,7 +34,7 @@ class ConvergenceMonitor(QWidget):
         # Shown instead-of-nothing when convergence doesn't apply (fixed source).
         self._note = QLabel("")
         self._note.setWordWrap(True)
-        self._note.setStyleSheet("color: #b26a00; padding: 6px; font-weight: bold;")
+        theme.set_role(self._note, "warning")
         self._note.hide()
         layout.addWidget(self._note)
 
@@ -59,7 +60,7 @@ class ConvergenceMonitor(QWidget):
 
         caption = QLabel(_CAPTION)
         caption.setWordWrap(True)
-        caption.setStyleSheet("color: #555; padding: 4px;")
+        theme.set_role(caption, "caption")
         layout.addWidget(caption)
 
         self._batches: list[int] = []

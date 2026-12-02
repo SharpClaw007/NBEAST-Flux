@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 )
 
 from nbeast.core import render_geometry, specs
+from . import theme
 
 # Template gallery cards: (template, expected-result hint).
 _GALLERY = (
@@ -73,7 +74,7 @@ class _Card(QFrame):
             layout.addWidget(thumb)
         name = QLabel(f"<b>{title}</b>")
         sub = QLabel(subtitle)
-        sub.setStyleSheet("color:#666;")
+        theme.set_role(sub, "muted")
         sub.setWordWrap(True)
         layout.addWidget(name)
         layout.addWidget(sub)
@@ -102,7 +103,7 @@ class WelcomeDialog(QDialog):
         mark.setPixmap(brand.logo_pixmap(56))
         head_row.addWidget(mark)
         heading = QLabel(f"<h2 style='margin:0'>NBEAST</h2>"
-                         f"<span style='color:#666'>{brand.SUBTITLE}</span>")
+                         f"<span style='color:{theme.current().muted}'>{brand.SUBTITLE}</span>")
         head_row.addWidget(heading)
         head_row.addStretch(1)
         layout.addLayout(head_row)

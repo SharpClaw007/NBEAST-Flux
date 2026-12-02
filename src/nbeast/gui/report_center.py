@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 )
 
 from .uikit import make_selectable
+from . import theme
 
 
 def build_report_html(title: str, sections: list[tuple[str, list[str]]]) -> str:
@@ -75,7 +76,7 @@ class ReportCenterDialog(QDialog):
         self.status = QLabel("")
         make_selectable(self.status)
         self.status.setWordWrap(True)
-        self.status.setStyleSheet("color:#666;")
+        theme.set_role(self.status, "muted")
         layout.addWidget(self.status)
 
         generate = QPushButton("Generate report…")

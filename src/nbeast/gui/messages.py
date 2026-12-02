@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from . import theme
 from .uikit import CopyableListWidget
 
 _MAX_LINES = 500
@@ -72,7 +73,7 @@ class MessagesStrip(QWidget):
                                 "✖ " if level == "error" else "") + text)
         item.setToolTip(text)                 # full text on hover (rows truncate)
         if level == "error":
-            item.setForeground(Qt.red)
+            item.setForeground(theme.color("danger"))
         self.list.addItem(item)
         while self.list.count() > _MAX_LINES:
             self.list.takeItem(0)

@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
 from .uikit import make_selectable
 
 from nbeast.core import cad, materials
+from . import theme
 
 # A stable palette for downloaded library materials (presets carry their own colours);
 # assigned by sorted position so each material keeps the same colour across sessions.
@@ -125,14 +126,14 @@ class CadImportDialog(QDialog):
         self.status = QLabel("Pick a STEP or STL file to preview it.")
         make_selectable(self.status)
         self.status.setWordWrap(True)
-        self.status.setStyleSheet("color: #555;")
+        theme.set_role(self.status, "muted")
         left.addWidget(self.status)
 
         # Non-watertight STL warning (hidden until an inspect finds a leaky solid).
         self.mesh_warning = QLabel("")
         make_selectable(self.mesh_warning)
         self.mesh_warning.setWordWrap(True)
-        self.mesh_warning.setStyleSheet("color: #a15c00;")   # amber caution
+        theme.set_role(self.mesh_warning, "warning")
         self.mesh_warning.hide()
         left.addWidget(self.mesh_warning)
 

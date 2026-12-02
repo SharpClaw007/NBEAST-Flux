@@ -37,6 +37,7 @@ from PySide6.QtWidgets import (
 from .uikit import make_selectable
 
 from nbeast.core import data, materials
+from . import theme
 
 # Display category -> material-catalog category keys. First category to claim a
 # material wins (so water shows once, under Moderators).
@@ -218,7 +219,7 @@ class DataLibraryDialog(QDialog):
         layout.addLayout(status_row)
 
         self.disk_label = QLabel("")
-        self.disk_label.setStyleSheet("color:#888;")
+        theme.set_role(self.disk_label, "muted")
         layout.addWidget(self.disk_label)
 
         bottom = QHBoxLayout()

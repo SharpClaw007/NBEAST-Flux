@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 
 from nbeast.core import studies as core_studies
 from nbeast.core.studies import StudyConfig, StudyResult
+from . import theme
 
 
 class StudyStore:
@@ -118,7 +119,7 @@ class StudyPane(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         self._summary = QLabel(core_studies.STUDY_KINDS["keff"].summary)
         self._summary.setWordWrap(True)
-        self._summary.setStyleSheet("color:#666;")
+        theme.set_role(self._summary, "muted")
         layout.addWidget(self._summary)
 
         self._form = QFormLayout()
@@ -215,9 +216,9 @@ class StudyPane(QWidget):
             self._result.setText("<i>Not run yet.</i>")
             return
         badge = "✅" if result.ok else "⚠"
-        warn = ("<br><span style='color:#a60'>"
+        warn = ("<br><span style='color:" + theme.current().warning + "'>"
                 + "<br>".join(result.warnings) + "</span>") if result.warnings else ""
-        stamp = f"<br><span style='color:#999'>{result.created_utc}</span>" if result.created_utc else ""
+        stamp = f"<br><span style='color:{theme.current().muted}'>{result.created_utc}</span>" if result.created_utc else ""
         self._result.setText(f"{badge} {result.summary}{warn}{stamp}")
 
     def refresh_result(self) -> None:

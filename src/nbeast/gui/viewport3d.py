@@ -9,6 +9,7 @@ desktop session.
 from __future__ import annotations
 
 import os
+from . import theme
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
@@ -29,7 +30,7 @@ class FluxViewport(QWidget):
             "panel. Drag to rotate, scroll to zoom."
         )
         caption.setWordWrap(True)
-        caption.setStyleSheet("color: #555; padding: 4px;")
+        theme.set_role(caption, "caption")
         self._layout.addWidget(caption)
 
         self._interactor = None
