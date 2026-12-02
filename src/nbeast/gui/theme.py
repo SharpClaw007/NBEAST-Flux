@@ -420,3 +420,30 @@ def brush(key: str | int, alpha: int = 255):
 def bind_brush(item, key: str | int, alpha: int = 255) -> None:
     """Give a filled item (e.g. an uncertainty band) its fill from the palette."""
     _bind(item, lambda it: it.setBrush(brush(key, alpha)))
+
+
+# ---- icons ------------------------------------------------------------------------
+def icon(name: str, key: str | int = "text", size: int = 16):
+    """A bundled SVG icon tinted with a palette colour. Built fresh each call, so a
+    caller that re-asks after a theme change gets the new colour."""
+    from pathlib import Path
+
+    from PySide6.QtCore import QByteArray, Qt
+    from PySide6.QtGui import QIcon, QPainter, QPixmap
+    from PySide6.QtSvg import QSvgRenderer
+
+    path = Path(__file__).parent / "icons" / f"{name}.svg"
+    if not path.is_file():
+        raise KeyError(f"no icon named {name!r}")
+    svg = path.read_text().replace("currentColor", _resolve(key))
+    renderer = QSvgRenderer(QByteArray(svg.encode()))
+    result = QIcon()
+    for scale in (1, 2):
+        pixmap = QPixmap(size * scale, size * scale)
+        pixmap.fill(Qt.transparent)
+        painter = QPainter(pixmap)
+        renderer.render(painter)
+        painter.end()
+        pixmap.setDevicePixelRatio(scale)
+        result.addPixmap(pixmap)
+    return result

@@ -205,6 +205,11 @@ class MainWindow(QMainWindow):
         edit_menu.addAction(redo_action)
         self.doc.undo_stack.indexChanged.connect(self._on_undo_redo)
 
+        self._icon_actions = [(open_project_action, "folder-open"), (save_action, "save"),
+                              (report_action, "file-text"), (data_action, "download")]
+        self._apply_action_icons()
+        theme.notifier().changed.connect(self._apply_action_icons)
+
         view_menu = self.menuBar().addMenu("&View")
         for i, label in enumerate(("Geometry", "Convergence", "Flux map", "Spectrum",
                                    "Excursion"), start=1):
@@ -274,6 +279,10 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(hint)
 
     # ---- construction -----------------------------------------------------
+    def _apply_action_icons(self, _name: str = "") -> None:
+        for action, name in self._icon_actions:
+            action.setIcon(theme.icon(name))
+
     def _make_action_button(self, action, role: str, text: str):
         """A toolbar QPushButton that mirrors ``action`` (click, enabled, tooltip) —
         so the themed green/red button and the ⌘-shortcut action stay in lockstep."""

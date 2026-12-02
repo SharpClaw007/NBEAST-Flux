@@ -19,6 +19,8 @@ from __future__ import annotations
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QAbstractItemView, QMenu, QTreeWidget, QTreeWidgetItem
 
+from . import theme
+
 # node kinds (payload meaning): "group" (model group name) · "study" (study key) ·
 # "result" (score) · "history" (run id) · "root" (section name)
 KIND_ROLE = Qt.UserRole
@@ -60,6 +62,22 @@ class ModelBuilderTree(QTreeWidget):
         self.results_root.addChild(self.history_item)
         for root in (self.model_root, self.studies_root, self.results_root):
             root.setExpanded(True)
+        self._apply_icons()
+        theme.notifier().changed.connect(self._apply_icons)
+
+    _ICONS = {"Model": "box", "Studies": "flask-conical", "Results": "chart-line",
+              "Materials": "atom", "Geometry": "layers", "Settings": "sliders-horizontal"}
+
+    def _apply_icons(self, _name: str = "") -> None:
+        """(Re)tint the section + group icons from the current theme."""
+        for root in (self.model_root, self.studies_root, self.results_root):
+            root.setIcon(0, theme.icon(self._ICONS[root.text(0)], "accent"))
+        for i in range(self.model_root.childCount()):
+            group = self.model_root.child(i)
+            name = self._ICONS.get(group.text(0))
+            if name:
+                group.setIcon(0, theme.icon(name, "muted"))
+        self.history_item.setIcon(0, theme.icon("database", "muted"))
 
     def _root(self, label: str) -> QTreeWidgetItem:
         item = QTreeWidgetItem([label])
@@ -87,6 +105,7 @@ class ModelBuilderTree(QTreeWidget):
                 group.child(j).setData(0, KIND_ROLE, ("group", group.text(0)))
             self.model_root.addChild(group)
             group.setExpanded(True)
+        self._apply_icons()
 
     def set_studies(self, instances: list[tuple[str, str, str]]) -> None:
         """instances = (study_id, name, last_summary). Persistent study nodes, followed

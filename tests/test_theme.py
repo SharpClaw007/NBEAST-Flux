@@ -219,3 +219,29 @@ def test_element_cell_states_are_readable(qapp, name):
     for status in data_library._ElementCell._BG:
         fg, bg = data_library.element_cell_colors(status, enabled=True)
         assert theme.contrast(fg, bg) >= 4.5
+
+
+# ---- Task 6: icons --------------------------------------------------------------
+def test_icon_tints_with_theme(qapp):
+    def dominant(icon):
+        img = icon.pixmap(32, 32).toImage()
+        cols = [img.pixelColor(x, y) for x in range(img.width()) for y in range(img.height())]
+        return max((c for c in cols if c.alpha() > 200), key=lambda c: c.alpha()).name()
+
+    assert dominant(theme.icon("play", "accent")) == theme.DARK.accent
+    theme.set_current("light")
+    assert dominant(theme.icon("play", "accent")) == theme.LIGHT.accent
+
+
+def test_unknown_icon_raises(qapp):
+    with pytest.raises(KeyError):
+        theme.icon("no-such-icon")
+
+
+def test_tree_groups_have_icons(qapp, tmp_path):
+    from nbeast.gui.main_window import MainWindow
+
+    win = MainWindow(run_root=tmp_path, project_dir=tmp_path / "p")
+    win.set_template("Pin cell")
+    assert not win.model_tree.topLevelItem(0).icon(0).isNull()
+    win.close()
