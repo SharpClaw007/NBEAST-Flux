@@ -45,7 +45,7 @@ class _CoreGlow(QWidget):
         super().__init__(parent)
         self.setFixedSize(84, 84)
         self._intensity = 0.0
-        theme.notifier().changed.connect(lambda _name: self.update())
+        theme.on_change(self, lambda widget: widget.update())
 
     def set_intensity(self, value: float) -> None:
         self._intensity = float(max(0.0, min(1.0, value)))
@@ -86,7 +86,7 @@ class _ScaleBar(QWidget):
         super().__init__(parent)
         self.setMinimumHeight(46)
         self._fissions = 0.0
-        theme.notifier().changed.connect(lambda _name: self.update())
+        theme.on_change(self, lambda widget: widget.update())
 
     def set_fissions(self, fissions: float) -> None:
         self._fissions = max(fissions, 0.0)

@@ -63,7 +63,7 @@ class ModelBuilderTree(QTreeWidget):
         for root in (self.model_root, self.studies_root, self.results_root):
             root.setExpanded(True)
         self._apply_icons()
-        theme.notifier().changed.connect(self._apply_icons)
+        theme.on_change(self, lambda tree: tree._apply_icons())
 
     _ICONS = {"Model": "box", "Studies": "flask-conical", "Results": "chart-line",
               "Materials": "atom", "Geometry": "layers", "Settings": "sliders-horizontal"}

@@ -34,7 +34,7 @@ class FluxViewport(QWidget):
         self._layout.addWidget(caption)
 
         self._interactor = None
-        theme.notifier().changed.connect(self._apply_theme)
+        theme.on_change(self, lambda view: view._apply_theme())
         self._vtk_path: str | None = None
         self._scalar = "flux"
         self._title = "Flux"

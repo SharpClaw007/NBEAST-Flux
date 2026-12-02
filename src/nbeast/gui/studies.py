@@ -114,6 +114,7 @@ class StudyPane(QWidget):
         self._config: StudyConfig | None = None
         self._param_choices: list[tuple[str, str]] = []   # (key, label) for "param" fields
         self._editors: dict = {}
+        theme.on_change(self, lambda pane: pane.refresh_result())   # result text has colours
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)

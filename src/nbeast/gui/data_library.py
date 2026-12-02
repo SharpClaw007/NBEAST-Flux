@@ -139,7 +139,7 @@ class _ElementCell(QFrame):
             self.setCursor(Qt.PointingHandCursor)
             self.setToolTip(f"{symbol} — click for isotopes + materials")
         self._apply_theme()
-        theme.notifier().changed.connect(self._apply_theme)
+        theme.on_change(self, lambda cell: cell._apply_theme())
 
     def _apply_theme(self, _name: str = "") -> None:
         fg, bg = element_cell_colors(self._status, self._enabled)

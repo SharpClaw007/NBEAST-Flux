@@ -46,7 +46,7 @@ class GeometryView(QWidget):
         self._available: set = set()
         self._hint = "Pick a template to preview its geometry."
         self.setMinimumSize(320, 240)
-        theme.notifier().changed.connect(lambda _name: self.update())
+        theme.on_change(self, lambda view: view.update())
 
     def set_preview(self, preview, unit_system: str = "SI", available: set | None = None) -> None:
         self._preview = preview

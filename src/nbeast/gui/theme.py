@@ -164,7 +164,7 @@ def contrast(a: str, b: str) -> float:
 # ---- applying the theme -------------------------------------------------------
 _SHEET = """
 QMainWindow, QDialog { background: $bg; }
-QWidget { color: $text; }
+QWidget:disabled { color: $disabled; }
 QMenuBar { background: $bar; border-bottom: 1px solid $line; }
 QMenuBar::item { background: transparent; padding: 4px 10px; border-radius: 4px; }
 QMenuBar::item:selected { background: $selection; color: $selection_text; }
@@ -335,7 +335,7 @@ def _settings():
 def saved_name() -> str:
     """The saved theme name; anything unknown (hand-edited, future version) is dark."""
     value = _settings().value(_SETTINGS_KEY, "dark")
-    return value if value in PALETTES else "dark"
+    return value if isinstance(value, str) and value in PALETTES else "dark"
 
 
 def save_name(name: str) -> None:
@@ -351,10 +351,21 @@ _bindings: list[tuple[weakref.ref, object]] = []
 _hooked = False
 
 
-def _bind(obj, restyle) -> None:
-    """Style ``obj`` now and again on every theme change, for as long as it lives."""
+def _alive(obj) -> bool:
+    """False once the Qt object behind a Python wrapper has been deleted."""
+    import shiboken6
+
+    return obj is not None and shiboken6.isValid(obj)
+
+
+def _bind(obj, restyle, now: bool = True) -> None:
+    """Style ``obj`` (now and) on every theme change, for as long as it lives. Holds only
+    a weak reference, and uses one shared signal connection however many are bound."""
     global _hooked
-    restyle(obj)
+    if now:
+        restyle(obj)
+    if len(_bindings) >= 256 and len(_bindings) % 256 == 0:     # shed the dead as we grow
+        _bindings[:] = [(r, f) for r, f in _bindings if _alive(r())]
     _bindings.append((weakref.ref(obj), restyle))
     if not _hooked:
         notifier().changed.connect(_restyle_all)
@@ -365,7 +376,7 @@ def _restyle_all(_name: str = "") -> None:
     alive = []
     for ref, restyle in _bindings:
         obj = ref()
-        if obj is None:
+        if not _alive(obj):
             continue
         try:
             restyle(obj)
@@ -373,6 +384,13 @@ def _restyle_all(_name: str = "") -> None:
             continue
         alive.append((ref, restyle))
     _bindings[:] = alive
+
+
+def on_change(owner, restyle) -> None:
+    """Call ``restyle(owner)`` on every theme change while ``owner`` is alive. Use this
+    rather than connecting to :func:`notifier` directly: a lambda connected there keeps
+    a closed widget alive and fires on it after Qt has deleted it."""
+    _bind(owner, restyle, now=False)
 
 
 def _style_plot_now(plot) -> None:

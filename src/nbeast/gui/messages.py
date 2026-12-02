@@ -28,6 +28,7 @@ _MAX_LINES = 500
 class MessagesStrip(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
+        theme.on_change(self, lambda strip: strip._recolour())
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
@@ -66,6 +67,13 @@ class MessagesStrip(QWidget):
         layout.addWidget(self.list)
 
     # ---- log ------------------------------------------------------------------
+    def _recolour(self) -> None:
+        """Error rows carry a theme colour; refresh it after a theme switch."""
+        for i in range(self.list.count()):
+            item = self.list.item(i)
+            if item.data(Qt.UserRole) == "error":
+                item.setForeground(theme.color("danger"))
+
     def log(self, text: str, level: str = "info") -> None:
         if not text:
             return
@@ -73,6 +81,7 @@ class MessagesStrip(QWidget):
                                 "✖ " if level == "error" else "") + text)
         item.setToolTip(text)                 # full text on hover (rows truncate)
         if level == "error":
+            item.setData(Qt.UserRole, "error")
             item.setForeground(theme.color("danger"))
         self.list.addItem(item)
         while self.list.count() > _MAX_LINES:

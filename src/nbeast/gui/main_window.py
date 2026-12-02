@@ -208,7 +208,7 @@ class MainWindow(QMainWindow):
         self._icon_actions = [(open_project_action, "folder-open"), (save_action, "save"),
                               (report_action, "file-text"), (data_action, "download")]
         self._apply_action_icons()
-        theme.notifier().changed.connect(self._apply_action_icons)
+        theme.on_change(self, lambda window: window._on_theme_changed())
 
         view_menu = self.menuBar().addMenu("&View")
         for i, label in enumerate(("Geometry", "Convergence", "Flux map", "Spectrum",
@@ -299,6 +299,14 @@ class MainWindow(QMainWindow):
 
         theme.apply(QApplication.instance(), name)
         theme.save_name(name)
+
+    def _on_theme_changed(self) -> None:
+        """Refresh the few things that captured a colour when they were built."""
+        self._apply_action_icons()
+        for combo in self.findChildren(QComboBox):
+            for i in range(combo.count()):
+                if combo.itemText(i).endswith("— needs data"):
+                    combo.setItemData(i, theme.color("disabled"), Qt.ForegroundRole)
 
     def _apply_action_icons(self, _name: str = "") -> None:
         for action, name in self._icon_actions:
@@ -1901,6 +1909,7 @@ class MainWindow(QMainWindow):
             return
         dialog = CompareDialog(a, b, self.project, parent=self)
         dialog.exec()
+        dialog.deleteLater()
 
     def _new_project(self) -> None:
         parent = QFileDialog.getExistingDirectory(self, "New project — choose a parent folder")
@@ -2009,6 +2018,7 @@ class MainWindow(QMainWindow):
         dialog = SweepDialog(self, parent=self)
         self._connect_study(dialog)
         dialog.exec()
+        dialog.deleteLater()
 
     def _open_moderation(self) -> None:
         if not self._analysis_needs_template():
@@ -2023,6 +2033,7 @@ class MainWindow(QMainWindow):
         dialog = ModerationDialog(self, parent=self)
         self._connect_study(dialog)
         dialog.exec()
+        dialog.deleteLater()
 
     def _open_poisoning(self) -> None:
         if not self._analysis_needs_template():
@@ -2037,6 +2048,7 @@ class MainWindow(QMainWindow):
         dialog = PoisoningDialog(self, parent=self)
         self._connect_study(dialog)
         dialog.exec()
+        dialog.deleteLater()
 
     def _open_mgxs(self) -> None:
         if not self._analysis_needs_template():
@@ -2046,6 +2058,7 @@ class MainWindow(QMainWindow):
         dialog = MgxsDialog(self, parent=self)
         self._connect_study(dialog)
         dialog.exec()
+        dialog.deleteLater()
 
     def _open_depletion(self) -> None:
         if not self._analysis_needs_template():
@@ -2058,6 +2071,7 @@ class MainWindow(QMainWindow):
             dialog = DepletionDialog(self, parent=self)
             self._connect_study(dialog)
             dialog.exec()
+            dialog.deleteLater()
         else:
             self.statusBar().showMessage("Depletion data isn't set up — opening the Data Library.")
             self._open_data_library(focus_category="Depletion")
@@ -2091,6 +2105,7 @@ class MainWindow(QMainWindow):
         dialog = DecayDialog(self, parent=self)
         self._connect_study(dialog)
         dialog.exec()
+        dialog.deleteLater()
 
     def _open_report_center(self) -> None:
         from .report_center import ReportCenterDialog
@@ -2106,6 +2121,7 @@ class MainWindow(QMainWindow):
         )
         dialog.activated.connect(self.set_active_library)
         dialog.exec()
+        dialog.deleteLater()
 
     @staticmethod
     def _data_category_for(mspec) -> str | None:
@@ -2292,6 +2308,7 @@ class MainWindow(QMainWindow):
         dialog.openProjectRequested.connect(self._open_project)
         dialog.exec()
         s.setValue("show_welcome", dialog.show_on_startup)
+        dialog.deleteLater()
 
     def _open_project_path(self, path: str) -> None:
         try:

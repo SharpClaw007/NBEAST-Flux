@@ -63,6 +63,7 @@ class CadImportDialog(QDialog):
         self._worker = None
         self._on_done_cb = None
         self._stls = None            # per-solid tessellated STLs, for the live preview
+        theme.on_change(self, lambda dialog: dialog._render_preview())   # preview bakes in colours
         self._inspected_path = None
         self._watertight = []        # per-solid watertightness from the last inspect
 

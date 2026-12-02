@@ -274,3 +274,74 @@ def test_export_modules_do_not_use_theme():
     gui = Path(nbeast.gui.__file__).parent
     for name in ("report.py", "render.py"):
         assert "theme" not in (gui / name).read_text()
+
+
+# ---- final review fixes ---------------------------------------------------------
+def _receivers():
+    from PySide6.QtCore import SIGNAL
+
+    return theme.notifier().receivers(SIGNAL("changed(QString)"))
+
+
+def _flush_deletes(qapp):
+    from PySide6.QtCore import QCoreApplication, QEvent
+
+    QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+    qapp.processEvents()
+
+
+def test_disabled_widgets_use_the_disabled_colour(qapp):
+    from PySide6.QtWidgets import QCheckBox, QLabel
+
+    theme.apply(qapp, "dark")
+    for cls in (QLabel, QCheckBox):
+        widget = cls("x")
+        widget.setEnabled(False)
+        widget.ensurePolished()
+        assert widget.palette().color(widget.foregroundRole()).name() == theme.DARK.disabled
+    qapp.setStyleSheet("")
+
+
+def test_deleted_geometry_views_stop_listening(qapp):
+    from nbeast.gui.geometry_view import GeometryView
+
+    view = GeometryView()
+    before = _receivers()
+    for _ in range(4):
+        view.render_pixmap(120, 80)          # each makes + deletes a detached clone
+    _flush_deletes(qapp)
+    theme.set_current("light")               # prunes anything dead
+    assert _receivers() <= before
+
+
+def test_reopening_the_data_library_does_not_accumulate_listeners(qapp, tmp_path):
+    from nbeast.gui.main_window import MainWindow
+
+    win = MainWindow(run_root=tmp_path, project_dir=tmp_path / "p")
+    win._open_data_library()
+    _flush_deletes(qapp)
+    theme.set_current("light")
+    theme.set_current("dark")
+    baseline = _receivers()
+    for _ in range(3):
+        win._open_data_library()
+    _flush_deletes(qapp)
+    theme.set_current("light")
+    assert _receivers() <= baseline
+    win.close()
+
+
+def test_error_messages_recolour_on_switch(qapp, tmp_path):
+    from nbeast.gui.messages import MessagesStrip
+
+    strip = MessagesStrip()
+    strip.log("boom", "error")
+    item = strip.list.item(strip.list.count() - 1)
+    assert item.foreground().color().name() == theme.DARK.danger
+    theme.set_current("light")
+    assert item.foreground().color().name() == theme.LIGHT.danger
+
+
+def test_saved_name_survives_a_non_string_value(settings):
+    theme._settings().setValue("appearance/theme", ["dark", "light"])
+    assert theme.saved_name() == "dark"
