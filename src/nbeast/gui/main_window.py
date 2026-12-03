@@ -2303,35 +2303,60 @@ class MainWindow(QMainWindow):
         except Exception as exc:  # noqa: BLE001
             self._log(f"Raw export failed: {exc}", "error")
 
+    def analysis_context(self):
+        """The facts that decide which analyses apply (see ``analysis_state``)."""
+        from nbeast.core import decay, depletion, poisons
+
+        from .analysis_state import AnalysisContext
+
+        saved: dict[str, int] = {}
+        for config in self.studies.configs():
+            saved[config.kind] = saved.get(config.kind, 0) + 1
+
+        def safe(check) -> bool:
+            try:
+                return bool(check())
+            except Exception:  # noqa: BLE001 — an availability probe never breaks the UI
+                return False
+
+        return AnalysisContext(
+            is_cad=self.spec is None,
+            fixed_source=self.spec is not None and self._is_fixed_source,
+            moderated=self._moderated(),
+            poisons_ready=safe(lambda: poisons.is_available(self._cross_sections)),
+            depletion_ready=safe(depletion.is_available),
+            decay_ready=safe(decay.is_available),
+            saved=saved)
+
+    def _analysis_refusal(self, kind: str) -> str | None:
+        """Why ``kind`` does not apply to this model, or None when it does."""
+        from .analysis_state import card_states
+
+        state = card_states(self.analysis_context()).get(kind)
+        if state is not None and state.status == "not_applicable":
+            return state.reason
+        return None
+
+    def _refuse_analysis(self, kind: str) -> bool:
+        """Show the refusal in the status bar; True when ``kind`` cannot run here."""
+        reason = self._analysis_refusal(kind)
+        if reason:
+            self.statusBar().showMessage(reason)
+            return True
+        return False
+
     def _update_analysis_availability(self) -> None:
         """Offer only the study kinds that apply to the current template in Add-study."""
-        if not hasattr(self, "model_tree"):
+        if not hasattr(self, "model_tree") or not hasattr(self, "studies"):
             return
         from nbeast.core import studies as core_studies
 
-        spec = self.spec
-        eigen = spec is not None and not self._is_fixed_source
-        moderated = eigen and any(r.key == "moderator" for r in spec.material_roles)
-        kinds = core_studies.available_kinds(eigenvalue=eigen, moderated=moderated)
+        from .analysis_state import card_states
+
+        kinds = ["keff"] + [k for k, s in card_states(self.analysis_context()).items()
+                            if s.status != "not_applicable"]
         self.model_tree.set_addable_kinds(
             [(k, core_studies.STUDY_KINDS[k].label) for k in kinds])
-
-    def _analysis_needs_template(self) -> bool:
-        """The Analysis tools (sweep, multigroup, depletion) are eigenvalue-only —
-        they all rely on k-effective / a fissile fuel, so they don't apply to the CAD
-        import or the fixed-source shield."""
-        if self.spec is None:
-            self.statusBar().showMessage(
-                "This analysis works on a parametric template — pick one (not Custom CAD)."
-            )
-            return False
-        if self._is_fixed_source:
-            self.statusBar().showMessage(
-                "This analysis is for eigenvalue (criticality) models — it doesn't apply "
-                "to the fixed-source shield (there's no k-effective)."
-            )
-            return False
-        return True
 
     def _connect_study(self, dialog) -> None:
         """Persist a tool's result onto the study that launched it."""
@@ -2348,7 +2373,7 @@ class MainWindow(QMainWindow):
                 self.study_pane.refresh_result()
 
     def _open_sweep(self) -> None:
-        if not self._analysis_needs_template():
+        if self._refuse_analysis("sweep"):
             return
         from .sweep_dialog import SweepDialog
 
@@ -2358,12 +2383,7 @@ class MainWindow(QMainWindow):
         dialog.deleteLater()
 
     def _open_moderation(self) -> None:
-        if not self._analysis_needs_template():
-            return
-        if not any(r.key == "moderator" for r in self.spec.material_roles):
-            self.statusBar().showMessage(
-                "The moderation curve needs a template with a moderator (pin cell or assembly)."
-            )
+        if self._refuse_analysis("moderation"):
             return
         from .moderation_dialog import ModerationDialog
 
@@ -2373,12 +2393,7 @@ class MainWindow(QMainWindow):
         dialog.deleteLater()
 
     def _open_poisoning(self) -> None:
-        if not self._analysis_needs_template():
-            return
-        if not any(r.key == "moderator" for r in self.spec.material_roles):
-            self.statusBar().showMessage(
-                "Poisoning applies to a thermal fuel lattice (pin cell or assembly)."
-            )
+        if self._refuse_analysis("poisoning"):
             return
         from .poisoning_dialog import PoisoningDialog
 
@@ -2388,7 +2403,7 @@ class MainWindow(QMainWindow):
         dialog.deleteLater()
 
     def _open_mgxs(self) -> None:
-        if not self._analysis_needs_template():
+        if self._refuse_analysis("mgxs"):
             return
         from .mgxs_dialog import MgxsDialog
 
@@ -2398,7 +2413,7 @@ class MainWindow(QMainWindow):
         dialog.deleteLater()
 
     def _open_depletion(self) -> None:
-        if not self._analysis_needs_template():
+        if self._refuse_analysis("depletion"):
             return
         from nbeast.core import depletion
 
