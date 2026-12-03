@@ -1,4 +1,5 @@
-"""Guided step pages for running: Run settings, Run, Results and the interim Analyze.
+"""Guided step pages for running: Run settings, Run and Results (Analyze is
+``analyze_page``).
 
 Like the model pages (``step_pages``), these are views over ``MainWindow``: they bind
 to the window's canonical widgets and actions (``quality_combo``, the spin boxes,
@@ -417,53 +418,3 @@ class ResultsPage(StepPage):
     def refresh(self) -> None:
         self._refresh_fields()
         self._refresh_runs()
-
-
-class AnalyzeInterimPage(StepPage):
-    key = "analyze"
-    title = "Analyze"
-    intro = "Studies that run the model many times: sweeps, comparisons and transients."
-
-    def __init__(self, main, parent=None):
-        super().__init__(main, parent)
-        self.note = _label("Analyses run from Expert mode for now. They move into this step "
-                           "in the next update.", role="muted")
-        self.studies = QListWidget()
-        self.open_button = QPushButton("Open in Expert mode")
-        self.open_button.clicked.connect(self._open)
-        self._rows: list[tuple[str, str]] = []
-        self._layout.addWidget(self.note)
-        self._layout.addWidget(self.studies)
-        self._layout.addWidget(self.open_button, 0, Qt.AlignLeft)
-        self._layout.addStretch(1)
-
-    def _open(self) -> None:
-        item = self.studies.currentItem()
-        study_id = item.data(Qt.UserRole) if item is not None else None
-        main = self.main
-        main.set_mode("expert")      # added with the guided shell (Task 7)
-        if study_id:
-            main.model_tree.select_study(study_id)
-            main._show_study(study_id)
-
-    def refresh(self) -> None:
-        store = self.main.studies
-        rows = []
-        for config in store.configs():
-            if config.kind == "keff":
-                continue
-            result = store.get_result(config.study_id)
-            summary = result.summary if result else "not run yet"
-            rows.append((f"{config.name} — {summary}", config.study_id))
-        if rows == self._rows:
-            return
-        current = self.studies.currentItem()
-        current_id = current.data(Qt.UserRole) if current is not None else None
-        self.studies.clear()
-        for text, study_id in rows:
-            item = QListWidgetItem(text)
-            item.setData(Qt.UserRole, study_id)
-            self.studies.addItem(item)
-            if study_id == current_id:
-                self.studies.setCurrentItem(item)
-        self._rows = rows

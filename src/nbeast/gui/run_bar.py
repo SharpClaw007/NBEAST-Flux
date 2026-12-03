@@ -88,6 +88,19 @@ class RunBar(QWidget):
         text = f"{k:.5f}" if std is None else f"{k:.5f} ± {std:.5f}"
         self.readout_value.setText(text)
 
+    def start_task(self, label: str) -> None:
+        """A study started: an indeterminate bar and its name (the k-eff readout stays)."""
+        self.progress.setRange(0, 0)
+        self.progress.show()
+        self.batch_label.setText(label)
+
+    def set_task(self, done: int, total: int, text: str) -> None:
+        total = max(int(total), 0)
+        self.progress.setRange(0, total)        # (0, 0) = indeterminate
+        if total:
+            self.progress.setValue(min(int(done), total))
+        self.batch_label.setText(text)
+
     def finish(self) -> None:
         self.progress.hide()
 

@@ -355,15 +355,17 @@ class MainWindow(QMainWindow):
         for action, name in self._icon_actions:
             action.setIcon(theme.icon(name))
 
-    def _make_action_button(self, action, role: str, text: str):
+    def _make_action_button(self, action, role: str, text: str, on_click=None):
         """A toolbar QPushButton that mirrors ``action`` (click, enabled, tooltip) —
-        so the themed green/red button and the ⌘-shortcut action stay in lockstep."""
+        so the themed green/red button and the ⌘-shortcut action stay in lockstep.
+        ``on_click`` replaces triggering the action (the Run button is always the
+        baseline run, while ⌘R may run the open study)."""
         button = QPushButton(text)
         theme.set_role(button, role)
         button.setCursor(Qt.PointingHandCursor)
         button.setToolTip(action.toolTip())
         button.setEnabled(action.isEnabled())
-        button.clicked.connect(action.trigger)
+        button.clicked.connect(on_click if on_click is not None else action.trigger)
         action.changed.connect(lambda: button.setEnabled(action.isEnabled()))
         return button
 
@@ -432,7 +434,7 @@ class MainWindow(QMainWindow):
         self.run_action = QAction("▶ Run", self)
         self.run_action.setShortcut("Ctrl+R")             # ⌘R on macOS
         self.run_action.setToolTip("Run the simulation (⌘R).")
-        self.run_action.triggered.connect(self.start_run)
+        self.run_action.triggered.connect(lambda _checked=False: self.run_current())
         self.addAction(self.run_action)                   # window-level → shortcut still fires
         self.stop_action = QAction("■ Stop", self)
         self.stop_action.setEnabled(False)
@@ -444,7 +446,7 @@ class MainWindow(QMainWindow):
         # The buttons and the freshness badge live in the run bar (built with the
         # shell, under every view); they are made here, next to their actions.
         self.run_button = self._make_action_button(
-            self.run_action, "run", " ▶  Run ")
+            self.run_action, "run", " ▶  Run ", on_click=lambda _c=False: self.start_run())
         self.stop_button = self._make_action_button(
             self.stop_action, "stop", " ■  Stop ")
 
@@ -629,6 +631,7 @@ class MainWindow(QMainWindow):
 
         self.guided = GuidedShell(self)
         self._shell_stack.addWidget(self.guided)
+        self.doc.template_changed.connect(lambda _name: self.guided.pages["analyze"].reset())
         self._last_guided_step = self.guided.current()
         self._expert_entry_item = None
 
@@ -682,9 +685,12 @@ class MainWindow(QMainWindow):
                 self._move_views(self.guided.viewport_slot)
                 self._shell_stack.setCurrentWidget(self.guided)
                 self.guided.refresh()
+                pending, self._pending_study = getattr(self, "_pending_study", None), None
                 for step in (target, self._last_guided_step, "run"):
                     if step is not None and self.guided.go_to(step):
                         break
+                if pending is not None and self.guided.current() == "analyze":
+                    self.guided.pages["analyze"].open_study(pending)
         self.tabs.tabBar().setVisible(name == "expert")
         self._template_combo_action.setVisible(name == "expert")
         self._template_label_action.setVisible(name == "guided")
@@ -710,6 +716,11 @@ class MainWindow(QMainWindow):
                 self._on_tree_click(item)
         elif step == "results" and self._current_score:
             self.model_tree.select_result(self._current_score)
+        elif step == "analyze":
+            study_id = self.guided.pages["analyze"].open_id
+            if study_id is not None:
+                self.model_tree.select_study(study_id)
+                self._show_study(study_id)
 
     def _step_for_tree(self) -> str | None:
         """Expert → guided: the step that matches the tree's selection, or None (the
@@ -727,6 +738,10 @@ class MainWindow(QMainWindow):
         if what == "result":
             return "results"
         if what == "study":
+            config = self.studies.get(str(payload))
+            if config is not None and config.kind == "keff":
+                return "run"
+            self._pending_study = str(payload)
             return "analyze"
         return None
 
@@ -1387,6 +1402,7 @@ class MainWindow(QMainWindow):
                 # study result concise so the study pane isn't a wall of duplicated text.
                 warnings=([f"{len(excursion.warnings)} model caution(s) — see the Excursion view"]
                           if excursion.warnings else []),
+                data={"model_signature": self._current_signature()},
                 created_utc=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")))
             self._refresh_studies()
             self.study_pane.refresh_result()
@@ -1755,6 +1771,15 @@ class MainWindow(QMainWindow):
         if hasattr(self, "messages"):
             self.messages.log(text, level)
         self.statusBar().showMessage(text)
+
+    def run_current(self) -> None:
+        """⌘R: the open study in the guided Analyze step, otherwise the baseline run."""
+        if self._mode == "guided" and self.guided.current() == "analyze":
+            panel = self.guided.pages["analyze"].panel
+            if panel is not None and not panel.live:
+                panel.start()
+                return
+        self.start_run()
 
     def stop_run(self) -> None:
         self.arbiter.cancel()
@@ -2126,6 +2151,11 @@ class MainWindow(QMainWindow):
 
     def _persist_state(self) -> None:
         """Record the current editor state into the active project (best-effort)."""
+        if hasattr(self, "guided"):
+            try:
+                self.guided.pages["analyze"].flush()
+            except Exception:  # noqa: BLE001
+                pass
         try:
             self.project.update_state(
                 template=self._template,
@@ -2271,6 +2301,7 @@ class MainWindow(QMainWindow):
             self._warn_selectable("Open project", f"Not an NBEAST project:\n{exc}")
 
     def _switch_project(self, project: Project) -> None:
+        self.guided.pages["analyze"].reset()
         self.project = project
         self._remember_recent_project(str(project.path))
         self.studies = self.studies.__class__(project)
@@ -2701,6 +2732,7 @@ class MainWindow(QMainWindow):
         self._save_window_state()
         self.controller.stop_and_wait()
         self.excursion_controller.stop_and_wait()
+        self.guided.pages["analyze"].reset()   # stops every study panel's worker
         self.guided.stop()        # after the workers: a late 'finished' must not restart it
         if getattr(self, "_cad_dialog", None) is not None:
             self._cad_dialog.close()

@@ -29,10 +29,11 @@ from PySide6.QtWidgets import (
 from . import steps, theme
 from .step_bar import StepBar
 from .step_pages import GeometryPage, MaterialsPage, StepPage, TemplatePage
-from .step_pages_run import AnalyzeInterimPage, ResultsPage, RunPage, SettingsPage
+from .analyze_page import AnalyzePage
+from .step_pages_run import ResultsPage, RunPage, SettingsPage
 
 _PAGES = (TemplatePage, MaterialsPage, GeometryPage, SettingsPage, RunPage, ResultsPage,
-          AnalyzeInterimPage)
+          AnalyzePage)
 _MODEL_STEPS = ("template", "materials", "geometry")
 _COLUMN_WIDTH = 420   # fits the widest template card without clipping
 _REFRESH_MS = 150
@@ -114,6 +115,8 @@ class GuidedShell(QWidget):
         self.preview_stack = QStackedWidget()
         self.preview_stack.addWidget(self.viewport_slot)              # 0: the views
         self.preview_stack.addWidget(self.pages["settings"].preview)  # 1: settings
+        analyze = self.pages["analyze"]
+        self.preview_stack.addWidget(analyze.preview_slot)            # 2: an open study
 
         self._splitter = QSplitter(Qt.Horizontal)
         self._splitter.setChildrenCollapsible(False)
@@ -126,8 +129,13 @@ class GuidedShell(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
+        # The body: the form + preview splitter, or (Analyze with no study open) the
+        # analysis gallery across the full width.
+        self._body = QStackedWidget()
+        self._body.addWidget(self._splitter)          # 0: form | preview
+        self._body.addWidget(analyze.gallery)         # 1: the gallery
         layout.addWidget(bar_holder)
-        layout.addWidget(self._splitter, 1)
+        layout.addWidget(self._body, 1)
 
         # -- wiring ---------------------------------------------------------------------
         self._refresh_timer = QTimer(self)
@@ -137,6 +145,7 @@ class GuidedShell(QWidget):
         self._stopped = False
         main.stateChanged.connect(self._schedule_refresh)
         main.tabs.currentChanged.connect(self._on_tab_changed)
+        analyze.layoutChanged.connect(self._apply_analyze_layout)
 
         self._show_page(self._current)
 
@@ -150,11 +159,14 @@ class GuidedShell(QWidget):
         self.step_bar.set_states(self._states)
         if key not in self._states or self._states[key].status == "unavailable":
             return False
+        if self._current == "analyze" and key != "analyze":
+            self.pages["analyze"].flush()      # leaving the step saves the study's settings
         self._current = key
         self.step_bar.set_current(key)
         self._show_page(key)
         self.pages[key].refresh()
         self._update_nav()
+        self._apply_body()
         if self._active():
             self._show_view(key)
         return True
@@ -202,13 +214,39 @@ class GuidedShell(QWidget):
         self._page_stack.adjustSize()
         self.title.setText(page.title)
         self.intro.setText(page.intro)
-        self.intro.setVisible(bool(page.intro))
+        studying = key == "analyze" and getattr(page, "open_id", None) is not None
+        self.title.setVisible(not studying)       # the breadcrumb replaces them
+        self.intro.setVisible(bool(page.intro) and not studying)
+
+    def _apply_body(self) -> None:
+        """Full-width gallery on Analyze with no study open; form | preview otherwise."""
+        page = self.pages["analyze"]
+        gallery = self._current == "analyze" and page.open_id is None
+        self._body.setCurrentIndex(1 if gallery else 0)
+
+    def _apply_analyze_layout(self) -> None:
+        """The Analyze page opened or closed a study: re-read its layout."""
+        if self._current != "analyze":
+            return
+        self._show_page("analyze")
+        self._apply_body()
+        if self._active():
+            self._show_view("analyze")
 
     def _show_view(self, key: str) -> None:
         main = self.main
         if key == "settings":
             self.preview_stack.setCurrentIndex(1)
             return
+        if key == "analyze":
+            page = self.pages["analyze"]
+            if page.open_id is not None and page.panel is not None:
+                if page.panel.preview is not None:
+                    self.preview_stack.setCurrentIndex(2)
+                else:                   # the excursion: its preview is the Excursion view
+                    self.preview_stack.setCurrentIndex(0)
+                    main.tabs.setCurrentWidget(main.excursion_view)
+                return
         self.preview_stack.setCurrentIndex(0)
         if key in _MODEL_STEPS:
             main.tabs.setCurrentWidget(main.geometry_view)

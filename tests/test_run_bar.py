@@ -71,3 +71,23 @@ def test_tabs_and_messages_keep_working(win):
     assert win.tabs.count() == 5 and win.tabs.currentWidget() is win.geometry_view
     win.messages.log("x")
     assert win.messages.list.count() == 1
+
+
+def make_run_bar():
+    from PySide6.QtWidgets import QLabel, QPushButton
+
+    from nbeast.gui.messages import MessagesStrip
+    from nbeast.gui.run_bar import RunBar
+
+    return RunBar(QPushButton("Run"), QPushButton("Stop"), QLabel(), MessagesStrip())
+
+
+def test_run_bar_shows_a_task(qapp):
+    bar = make_run_bar()
+    bar.start_task("Pitch sweep")
+    assert not bar.progress.isHidden() and bar.progress.maximum() == 0
+    assert bar.batch_label.text() == "Pitch sweep"
+    bar.set_task(2, 7, "Run 3/7: 1.3")
+    assert (bar.progress.value(), bar.progress.maximum()) == (2, 7)
+    bar.finish()
+    assert bar.progress.isHidden()

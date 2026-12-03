@@ -162,19 +162,6 @@ def test_top_bar_shows_project_and_template(win):
     assert win._template_label.text() == "Godiva"
 
 
-def test_interim_analyze_opens_the_study_in_expert_mode(win):
-    win._add_study("sweep")
-    sid = [c.study_id for c in win.studies.configs() if c.kind == "sweep"][0]
-    assert sid
-    win.guided.go_to("analyze")
-    page = win.guided.pages["analyze"]
-    page.refresh()
-    page.studies.setCurrentRow(0)
-    page.open_button.click()
-    assert win.mode == "expert" and win._settings_stack.currentWidget() is win.study_pane
-
-
-
 def test_screenshot_script_shoots_each_guided_step(tmp_path):
     out = tmp_path / "shots"
     env = {**os.environ, "QT_QPA_PLATFORM": "offscreen"}

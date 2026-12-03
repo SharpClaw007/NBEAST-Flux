@@ -1,4 +1,4 @@
-"""The guided run pages: Run settings, Run, Results and the interim Analyze page."""
+"""The guided run pages: Run settings, Run and Results."""
 
 import os
 
@@ -13,7 +13,6 @@ from PySide6.QtWidgets import QLabel  # noqa: E402
 from nbeast.core import materials  # noqa: E402
 from nbeast.gui.main_window import QUALITY_PRESETS, MainWindow, _inactive_for  # noqa: E402
 from nbeast.gui.step_pages_run import (  # noqa: E402
-    AnalyzeInterimPage,
     ResultsPage,
     RunPage,
     SettingsPage,
@@ -149,10 +148,3 @@ def test_saved_runs_load_and_compare(win, monkeypatch):
     assert page.compare_button.isEnabled()
     page.compare_button.click()
     assert compared == [("a", "b")]
-
-
-def test_interim_analyze_lists_studies_without_keff(win):
-    win._add_study("sweep")
-    page = AnalyzeInterimPage(win)
-    page.refresh()
-    assert page.studies.count() == 1 and "Expert mode" in page.note.text()
