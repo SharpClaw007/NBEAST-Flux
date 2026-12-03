@@ -107,13 +107,16 @@ class DecayPanel(AnalysisPanel):
         form.addRow("Irradiation time:", self.irr)
         self._controls_layout.addLayout(form)
 
-        self._nd_check = QCheckBox(
-            "Nuclear-data uncertainty (SANDY fission-yield covariances) — ±1σ band on activity")
+        self._nd_check = QCheckBox("Nuclear-data uncertainty band")
         self._nd_check.setEnabled(data_uncertainty.is_available())
         if not data_uncertainty.is_available():
             self._nd_check.setToolTip("Needs the optional sandy package.")
         self._nd_check.toggled.connect(self._toggle_bands)
         self._controls_layout.addWidget(self._nd_check)
+        nd_note = QLabel("SANDY fission-yield covariances — a ±1σ band on activity.")
+        nd_note.setWordWrap(True)
+        theme.set_role(nd_note, "small")
+        self._controls_layout.addWidget(nd_note)
 
         plots = QWidget()
         plots_layout = QHBoxLayout(plots)

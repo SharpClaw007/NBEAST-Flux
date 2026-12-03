@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
     QSpinBox,
     QTableWidget,
     QTableWidgetItem,
+    QVBoxLayout,
 )
 
 from .analysis_panel import AnalysisPanel, PanelDialog
@@ -254,8 +255,9 @@ class SweepPanel(AnalysisPanel):
         top.addWidget(self.mode_combo, 1)
         layout.addLayout(top)
 
-        # --- mode-specific inputs (only one visible at a time) ---
-        mode_row = QHBoxLayout()
+        # --- mode-specific inputs (only one visible at a time). Side by side in the
+        # dialog; stacked in the guided column, which is too narrow for both. ---
+        mode_row = QHBoxLayout() if self.kind is None else QVBoxLayout()
         mode_row.addWidget(self._build_sweep_group())
         mode_row.addWidget(self._build_search_group())
         mode_row.addWidget(self._build_quality_group())

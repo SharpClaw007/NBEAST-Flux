@@ -387,8 +387,25 @@ class StudyHost(QWidget):
 
     def show_form(self, form: QWidget) -> None:
         if self.forms.indexOf(form) < 0:
+            self._fit_column(form)
             self.forms.addWidget(form)
         self.forms.setCurrentWidget(form)
+
+    @staticmethod
+    def _fit_column(form: QWidget) -> None:
+        """Let a dialog-sized form fit the guided column: long combo items and
+        wide-range spin boxes would otherwise set a minimum wider than the column and
+        clip the wrapped notes beside them."""
+        from PySide6.QtWidgets import QAbstractSpinBox, QComboBox
+
+        for combo in form.findChildren(QComboBox):
+            combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            combo.setMinimumContentsLength(12)
+        for spin in form.findChildren(QAbstractSpinBox):
+            policy = spin.sizePolicy()
+            policy.setHorizontalPolicy(QSizePolicy.Ignored)
+            spin.setSizePolicy(policy)
+            spin.setMinimumWidth(90)
 
     def drop_form(self, form: QWidget) -> None:
         if self.forms.indexOf(form) >= 0:
