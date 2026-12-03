@@ -222,6 +222,7 @@ QWidget[role="run-bar"] { background: $bar; border-top: 1px solid $line; }
 
 QWidget[role="step-bar"] { background: $bar; border-bottom: 1px solid $line; }
 QWidget[role="guided-column"] { background: $bar; }
+QScrollArea[role="plain"] { background: transparent; border: 0; }
 QLabel[role="heading"] { font-size: 18px; font-weight: 600; }
 QLabel[role="project"] { font-weight: 600; }
 QPushButton[role="step"] { background: transparent; border: 0; border-radius: 0;
@@ -238,6 +239,8 @@ QPushButton[role="card"]:checked { border-color: $accent; background: $selection
 QPushButton[role="segment"] { background: $field; border: 1px solid $line; }
 QPushButton[role="segment"]:checked { background: $accent; border-color: $accent;
                                       color: $on_accent; }
+QPushButton[role="segment"]:checked:disabled { background: $neutral_bg; border-color: $line;
+                                               color: $disabled; }
 QPushButton[role="primary"]:disabled, QPushButton[role="run"]:disabled,
 QPushButton[role="stop"]:disabled { background: $neutral_bg; border-color: $line;
                                     color: $disabled; }

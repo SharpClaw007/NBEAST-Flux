@@ -185,7 +185,7 @@ class MaterialsPage(StepPage):
         self._picker_box = QWidget()
         self._picker_form = QFormLayout(self._picker_box)
         self._picker_form.setContentsMargins(0, 0, 0, 0)
-        self._picker_form.setFieldGrowthPolicy(QFormLayout.ExpandingFieldsGrow)
+        self._picker_form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
         self.form = ParameterForm()
         self.form.edited.connect(self.main.set_param)
         self.cad = CadSummary(main)
@@ -227,6 +227,19 @@ class MaterialsPage(StepPage):
             self.banner.setText(f"Needs cross-section data: {labels}")
         self.banner.setVisible(bool(missing))
         self.data_button.setVisible(bool(missing))
+        self._align_labels()
+
+    def _align_labels(self) -> None:
+        """The pickers and the composition fields are two forms; give them one label
+        column so their fields line up."""
+        labels = [self._picker_form.labelForField(c) for c in self.pickers.values()]
+        labels += [self.form._labels[k] for k in self.form.keys()]
+        labels = [label for label in labels if label is not None]
+        for label in labels:
+            label.setMinimumWidth(0)
+        width = max((label.sizeHint().width() for label in labels), default=0)
+        for label in labels:
+            label.setMinimumWidth(width)
 
     def _set_pickers(self, roles: list, available: set) -> None:
         main = self.main

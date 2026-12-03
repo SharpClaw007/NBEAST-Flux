@@ -23,7 +23,7 @@ class ParameterForm(QWidget):
         super().__init__(parent)
         self._layout = QFormLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
-        self._layout.setFieldGrowthPolicy(QFormLayout.ExpandingFieldsGrow)
+        self._layout.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
         self._signature: tuple | None = None
         self._editors: dict[str, QSpinBox | QDoubleSpinBox] = {}
         self._labels: dict[str, QLabel] = {}

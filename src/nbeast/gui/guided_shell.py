@@ -34,7 +34,7 @@ from .step_pages_run import AnalyzeInterimPage, ResultsPage, RunPage, SettingsPa
 _PAGES = (TemplatePage, MaterialsPage, GeometryPage, SettingsPage, RunPage, ResultsPage,
           AnalyzeInterimPage)
 _MODEL_STEPS = ("template", "materials", "geometry")
-_COLUMN_WIDTH = 380
+_COLUMN_WIDTH = 420   # fits the widest template card without clipping
 _REFRESH_MS = 150
 
 
@@ -74,6 +74,10 @@ class GuidedShell(QWidget):
         scroll.setFrameShape(QScrollArea.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         scroll.setWidget(self._page_stack)
+        theme.set_role(scroll, "plain")
+        # setWidget turns the page's background fill on; the column paints it instead.
+        scroll.viewport().setAutoFillBackground(False)
+        self._page_stack.setAutoFillBackground(False)
         self._scroll = scroll
 
         self.back_button = QPushButton()
@@ -92,7 +96,7 @@ class GuidedShell(QWidget):
         column = QWidget()
         column.setAttribute(Qt.WA_StyledBackground, True)
         theme.set_role(column, "guided-column")
-        column.setMinimumWidth(320)
+        column.setMinimumWidth(360)
         column_layout = QVBoxLayout(column)
         column_layout.setContentsMargins(18, 16, 14, 12)
         column_layout.setSpacing(6)

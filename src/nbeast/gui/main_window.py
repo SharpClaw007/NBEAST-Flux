@@ -1800,6 +1800,8 @@ class MainWindow(QMainWindow):
                 f"{self.statusBar().currentMessage()}  (spectrum unavailable: {exc})"
             )
         self._surface_diagnostics()
+        if self.last_diagnostics is not None:      # the run bar reads the shown result
+            self.run_bar.set_keff(self.last_diagnostics.keff, self.last_diagnostics.keff_std)
         # Fixed-source runs have no k-effective / fission-source convergence — say so
         # rather than leaving an empty criticality plot with a misleading caption.
         if self.last_diagnostics is not None and self.last_diagnostics.keff is None:

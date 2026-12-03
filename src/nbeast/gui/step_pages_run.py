@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QButtonGroup,
     QDoubleSpinBox,
     QFormLayout,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QListWidget,
@@ -88,7 +89,7 @@ class SettingsPage(StepPage):
         self.advanced = QWidget()
         form = QFormLayout(self.advanced)
         form.setContentsMargins(0, 0, 0, 0)
-        form.setFieldGrowthPolicy(QFormLayout.ExpandingFieldsGrow)
+        form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
         self.batches = self._bound_spin(main.batches_spin, 10, 100_000)
         self.particles = self._bound_spin(main.particles_spin, 100, 10_000_000, step=1000)
         self.seed = self._bound_spin(main.seed_spin, 1, 2_147_483_647)
@@ -127,8 +128,19 @@ class SettingsPage(StepPage):
 
         # The preview the shell shows on the right for this step.
         self.preview = QWidget()
-        preview_layout = QVBoxLayout(self.preview)
-        preview_layout.setContentsMargins(24, 24, 24, 24)
+        outer = QVBoxLayout(self.preview)
+        outer.setContentsMargins(32, 32, 32, 32)
+        card = QFrame()
+        card.setMaximumWidth(640)
+        theme.set_role(card, "card")
+        centred = QHBoxLayout()            # no alignment flag: it would drop word-wrap
+        centred.addStretch(1)
+        centred.addWidget(card, 4)
+        centred.addStretch(1)
+        outer.addLayout(centred)
+        outer.addStretch(1)
+        preview_layout = QVBoxLayout(card)
+        preview_layout.setContentsMargins(20, 18, 20, 18)
         preview_layout.setSpacing(10)
         preview_layout.addWidget(_section("Histories per preset"))
         self._preset_rows: dict[str, QLabel] = {}
@@ -137,8 +149,8 @@ class SettingsPage(StepPage):
                            wrap=False)
             self._preset_rows[name] = label
             preview_layout.addWidget(label)
+        preview_layout.addSpacing(4)
         preview_layout.addWidget(_label(_HISTORY_SENTENCE, role="muted"))
-        preview_layout.addStretch(1)
 
     def _bound_spin(self, canonical: QSpinBox, minimum: int, maximum: int, step: int = 1):
         spin = QSpinBox()
@@ -271,7 +283,12 @@ class ResultsPage(StepPage):
         self.runs.setSelectionMode(QListWidget.ExtendedSelection)
         self.runs.itemSelectionChanged.connect(self._update_run_buttons)
         self._layout.addWidget(self.runs)
-        buttons = QHBoxLayout()
+        self.no_runs = _label("No saved runs yet. Every finished run is saved here, to "
+                              "reload or compare later.", role="muted")
+        self._layout.addWidget(self.no_runs)
+        self._run_buttons = QWidget()
+        buttons = QHBoxLayout(self._run_buttons)
+        buttons.setContentsMargins(0, 0, 0, 0)
         self.load_button = QPushButton("Load")
         self.load_button.setToolTip("Show the selected saved run's results.")
         self.load_button.clicked.connect(self._load)
@@ -281,7 +298,7 @@ class ResultsPage(StepPage):
         buttons.addWidget(self.load_button)
         buttons.addWidget(self.compare_button)
         buttons.addStretch(1)
-        self._layout.addLayout(buttons)
+        self._layout.addWidget(self._run_buttons)
         self._layout.addStretch(1)
         self._update_run_buttons()
 
@@ -380,6 +397,9 @@ class ResultsPage(StepPage):
 
     def _refresh_runs(self) -> None:
         rows = [(record.title(), record.id) for record in getattr(self.main.project, "runs", [])]
+        self.runs.setVisible(bool(rows))
+        self._run_buttons.setVisible(bool(rows))
+        self.no_runs.setVisible(not rows)
         if rows == self._run_rows:
             return
         selected = set(self._selected_run_ids())
