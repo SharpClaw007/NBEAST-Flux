@@ -12,54 +12,44 @@ loaded from the statepoint when the run finishes.
 
 from __future__ import annotations
 
-from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QComboBox,
-    QDialog,
     QFileDialog,
     QFormLayout,
-    QHBoxLayout,
     QHeaderView,
-    QLabel,
     QPushButton,
     QSpinBox,
     QTableWidget,
     QTableWidgetItem,
-    QVBoxLayout,
 )
 
-from .uikit import make_selectable
+from .analysis_panel import AnalysisPanel, PanelDialog, jsonable
 
 from nbeast.core import mgxs_gen
 
 from .run_controller import RunController
 
 
-class MgxsDialog(QDialog):
-    studyResult = Signal(object)   # a core.studies.StudyResult when generation completes
+class MgxsPanel(AnalysisPanel):
+    kinds = ("mgxs",)
 
-    def __init__(self, main_window, parent=None):
-        super().__init__(parent)
-        self.main = main_window
-        self.setWindowTitle("Generate multigroup cross sections")
-        self.resize(720, 560)
+    def __init__(self, main, kind: str | None = None, parent=None):
         self._library = None
         self._table = None
-
-        self.controller = RunController(cross_sections=main_window._cross_sections)
+        self._matrix_note = ""
+        super().__init__(main, kind, parent)
+        self.run_btn.setText("Generate")
+        self.status.setText("Ready")
+        self.controller = RunController(cross_sections=main._cross_sections)
         self.controller.finished.connect(self._on_finished)
         self.controller.failed.connect(self._on_failed)
-
-        self._build_ui()
         if self.main._is_fixed_source:
-            self.run_btn.setEnabled(False)
             self.status.setText(
                 "Multigroup generation needs an eigenvalue model — pick a reactor "
                 "template (not the shield slab)."
             )
 
-    def _build_ui(self) -> None:
-        layout = QVBoxLayout(self)
+    def _build(self) -> None:
         form = QFormLayout()
 
         self.structure_combo = QComboBox()
@@ -80,34 +70,41 @@ class MgxsDialog(QDialog):
         self.particles_spin.setSingleStep(500)
         self.particles_spin.setValue(2000)
         form.addRow("Particles/batch:", self.particles_spin)
-        layout.addLayout(form)
+        self._controls_layout.addLayout(form)
 
-        controls = QHBoxLayout()
-        self.run_btn = QPushButton("Generate")
-        self.run_btn.clicked.connect(self._start)
-        self.stop_btn = QPushButton("Stop")
-        self.stop_btn.setEnabled(False)
-        self.stop_btn.clicked.connect(self.controller.cancel)
         self.export_csv_btn = QPushButton("Export CSV")
         self.export_csv_btn.setEnabled(False)
         self.export_csv_btn.clicked.connect(lambda: self._export("csv"))
         self.export_h5_btn = QPushButton("Export HDF5")
         self.export_h5_btn.setEnabled(False)
         self.export_h5_btn.clicked.connect(lambda: self._export("h5"))
-        for b in (self.run_btn, self.stop_btn, self.export_csv_btn, self.export_h5_btn):
-            controls.addWidget(b)
-        layout.addLayout(controls)
-
-        self.status = QLabel("Ready")
-        make_selectable(self.status)
-        layout.addWidget(self.status)
+        self._export_layout.addWidget(self.export_csv_btn)
+        self._export_layout.addWidget(self.export_h5_btn)
 
         self.table = QTableWidget(0, 0)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.table.verticalHeader().setVisible(False)
-        layout.addWidget(self.table, stretch=1)
+        self._make_preview({"table": self.table})
+
+    # ---- settings ---------------------------------------------------------
+    def params(self) -> dict:
+        return {"structure": self.structure_combo.currentText(),
+                "domain": self.domain_combo.currentText(),
+                "batches": self.batches_spin.value(),
+                "particles": self.particles_spin.value()}
+
+    def _apply_params(self, params: dict) -> None:
+        for combo, key in ((self.structure_combo, "structure"), (self.domain_combo, "domain")):
+            value = params.get(key)
+            if value is not None and combo.findText(str(value)) >= 0:
+                combo.setCurrentText(str(value))
+        self.batches_spin.setValue(int(params.get("batches", 100)))
+        self.particles_spin.setValue(int(params.get("particles", 2000)))
 
     # ---- run --------------------------------------------------------------
+    def _can_run(self) -> bool:
+        return not self.main._is_fixed_source
+
     def _start(self) -> None:
         if self.controller.running:
             return
@@ -127,16 +124,22 @@ class MgxsDialog(QDialog):
         except Exception as exc:  # noqa: BLE001
             self.status.setText(f"Could not build library: {exc}")
             return
-        self.run_btn.setEnabled(False)
-        self.stop_btn.setEnabled(True)
+        if not self._begin():
+            return
         self.export_csv_btn.setEnabled(False)
         self.export_h5_btn.setEnabled(False)
         self.status.setText("Running transport…")
+        self.progressed.emit(0, 0, "Running transport…")
         self.controller.start(model, self.main._run_root / "mgxs")
 
+    def cancel(self) -> None:
+        self.controller.cancel()
+
+    def _stop_worker(self) -> None:
+        self.controller.stop_and_wait()
+
     def _on_finished(self, result) -> None:
-        self.run_btn.setEnabled(True)
-        self.stop_btn.setEnabled(False)
+        self._end()
         if result.cancelled or not result.statepoint or self._library is None:
             self.status.setText("Generation cancelled.")
             return
@@ -150,19 +153,26 @@ class MgxsDialog(QDialog):
         self.export_h5_btn.setEnabled(True)
         n = self._table["n_groups"]
         summary = f"{n}-group constants for {len(self._table['domains'])} domains"
-        self.status.setText(summary + "." + getattr(self, "_matrix_note", ""))
-        from datetime import datetime, timezone
-
-        from nbeast.core.studies import StudyResult
-
-        self.studyResult.emit(StudyResult(
+        self.status.setText(summary + "." + self._matrix_note)
+        self._emit_result(
             ok=True, summary=summary,
             scalars={"n_groups": n, "domains": len(self._table["domains"])},
-            created_utc=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")))
+            data={"table": jsonable(self._table)})
+
+    def load_result(self, result) -> bool:
+        table = (result.data or {}).get("table")
+        if not table:
+            return False
+        self._table = table
+        self._populate(table)
+        self.export_csv_btn.setEnabled(True)
+        self.export_h5_btn.setEnabled(True)
+        self.status.setText(result.summary + "." + self._matrix_note)
+        self._result_shown = True
+        return True
 
     def _on_failed(self, message: str) -> None:
-        self.run_btn.setEnabled(True)
-        self.stop_btn.setEnabled(False)
+        self._end()
         self.status.setText(f"Error: {message}")
 
     def _populate(self, table: dict) -> None:
@@ -199,7 +209,8 @@ class MgxsDialog(QDialog):
             return
         default = f"mgxs.{fmt}"
         flt = "CSV (*.csv)" if fmt == "csv" else "HDF5 (*.h5)"
-        path, _ = QFileDialog.getSaveFileName(self, "Export multigroup constants", default, flt)
+        path, _ = QFileDialog.getSaveFileName(self.form, "Export multigroup constants",
+                                              default, flt)
         if not path:
             return
         try:
@@ -208,6 +219,8 @@ class MgxsDialog(QDialog):
         except Exception as exc:  # noqa: BLE001
             self.status.setText(f"Export failed: {exc}")
 
-    def closeEvent(self, event) -> None:
-        self.controller.stop_and_wait()
-        super().closeEvent(event)
+
+class MgxsDialog(PanelDialog):
+    panel_class = MgxsPanel
+    title = "Generate multigroup cross sections"
+    size = (720, 560)

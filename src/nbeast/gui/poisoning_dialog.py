@@ -15,15 +15,13 @@ from pathlib import Path
 from PySide6.QtCore import QObject, Qt, QThread, Signal, Slot
 from PySide6.QtWidgets import (
     QComboBox,
-    QDialog,
     QFormLayout,
-    QHBoxLayout,
     QLabel,
     QPushButton,
     QSpinBox,
-    QVBoxLayout,
 )
 
+from .analysis_panel import AnalysisPanel, PanelDialog
 from .uikit import make_selectable
 
 from nbeast.core import poisons, reactivity
@@ -31,6 +29,8 @@ from . import theme
 
 # The 3 evaluations, in run order.
 _CASES = ("clean", "+ Sm-149", "+ Xe-135 & Sm-149")
+# The study's saved "level" (STUDY_KINDS choices) ↔ the level combo's flux data.
+_LEVELS = {"saturation": None, "1e13": 1e13, "1e14": 1e14}
 
 
 class _PoisonWorker(QObject):
@@ -113,24 +113,17 @@ class _PoisonWorker(QObject):
             self._runner.cancel()
 
 
-class PoisoningDialog(QDialog):
-    studyResult = Signal(object)   # a core.studies.StudyResult when the run completes
+class PoisoningPanel(AnalysisPanel):
+    kinds = ("poisoning",)
 
-    def __init__(self, main_window, parent=None):
-        super().__init__(parent)
-        self.main = main_window
-        self.setWindowTitle("Reactor poisoning — Xe-135 / Sm-149 worth")
-        self.resize(560, 480)
+    def __init__(self, main, kind: str | None = None, parent=None):
         self._k: dict[int, float] = {}
         self._thread = None
         self._worker = None
-
-        self._build_ui()
+        super().__init__(main, kind, parent)
         self._refresh_availability()
 
-    def _build_ui(self) -> None:
-        layout = QVBoxLayout(self)
-        layout.setSpacing(8)
+    def _build(self) -> None:
         intro = QLabel(
             "Xe-135 and Sm-149 are the reactor 'poisons' — fission products with huge "
             "thermal absorption that build to an equilibrium and cost reactivity. This "
@@ -139,7 +132,7 @@ class PoisoningDialog(QDialog):
         )
         intro.setWordWrap(True)
         theme.set_role(intro, "muted")
-        layout.addWidget(intro)
+        self._form_layout.insertWidget(0, intro)
 
         form = QFormLayout()
         form.setLabelAlignment(Qt.AlignRight)
@@ -161,39 +154,48 @@ class PoisoningDialog(QDialog):
         form.addRow("Xe-135 level:", self.level_combo)
         form.addRow("Batches / run:", self.batches_spin)
         form.addRow("Particles / batch:", self.particles_spin)
-        layout.addLayout(form)
+        self._controls_layout.addLayout(form)
 
-        controls = QHBoxLayout()
-        self.run_btn = QPushButton("Run")
-        self.run_btn.setDefault(True)
-        self.run_btn.clicked.connect(self._start)
-        self.stop_btn = QPushButton("Stop")
-        self.stop_btn.setEnabled(False)
-        self.stop_btn.clicked.connect(self._cancel)
         self.download_btn = QPushButton("Download Xe/Sm data…")
         self.download_btn.clicked.connect(self._download)
-        controls.addWidget(self.run_btn)
-        controls.addWidget(self.stop_btn)
-        controls.addStretch(1)
-        controls.addWidget(self.download_btn)
-        layout.addLayout(controls)
-
-        self.status = QLabel("Ready.")
-        make_selectable(self.status)
-        self.status.setWordWrap(True)
-        theme.set_role(self.status, "muted")
-        layout.addWidget(self.status)
+        self._action_row.addWidget(self.download_btn)
 
         self.result = QLabel("")
         make_selectable(self.result)
         self.result.setWordWrap(True)
         self.result.setTextFormat(Qt.RichText)
-        layout.addWidget(self.result, stretch=1)
+        self.result.setAlignment(Qt.AlignLeft | Qt.AlignTop)
+        self._make_preview({"table": self.result})
+
+    # ---- settings ---------------------------------------------------------
+    def params(self) -> dict:
+        flux = self.level_combo.currentData()
+        level = next((k for k, v in _LEVELS.items() if v == flux), "saturation")
+        return {"level": level, "batches": self.batches_spin.value(),
+                "particles": self.particles_spin.value()}
+
+    def _apply_params(self, params: dict) -> None:
+        flux = _LEVELS.get(str(params.get("level", "saturation")))
+        for i in range(self.level_combo.count()):
+            if self.level_combo.itemData(i) == flux:
+                self.level_combo.setCurrentIndex(i)
+                break
+        self.batches_spin.setValue(int(params.get("batches", 80)))
+        self.particles_spin.setValue(int(params.get("particles", 2000)))
 
     # ---- availability -----------------------------------------------------
+    def _available(self) -> bool:
+        try:
+            return bool(poisons.is_available(self.main._cross_sections))
+        except Exception:  # noqa: BLE001
+            return False
+
+    def _can_run(self) -> bool:
+        return self._available()
+
     def _refresh_availability(self) -> None:
-        available = poisons.is_available(self.main._cross_sections)
-        self.run_btn.setEnabled(available)
+        available = self._available()
+        self._update_run_enabled()
         self.download_btn.setVisible(not available)
         if not available:
             self.status.setText(
@@ -225,25 +227,37 @@ class PoisoningDialog(QDialog):
             run_root=main._run_root / "poison",
             cross_sections=main._cross_sections,
         )
+        if not self._begin():
+            return
         self._k = {}
         self.result.setText("")
-        self.run_btn.setEnabled(False)
-        self.stop_btn.setEnabled(True)
         self.status.setText("Starting…")
+        self.progressed.emit(0, 3, "Starting…")
 
         self._thread = QThread()
         self._worker = worker
         worker.moveToThread(self._thread)
         self._thread.started.connect(worker.run)
         worker.case.connect(self._on_case)
-        worker.progress.connect(lambda m: self.status.setText(m))
+        worker.progress.connect(self._on_progress)
         worker.finished.connect(self._on_finished)
         worker.failed.connect(self._on_failed)
         self._thread.start()
 
-    def _cancel(self) -> None:
+    def _on_progress(self, text: str) -> None:
+        self.status.setText(text)
+        self.progressed.emit(len(self._k), 3, text)
+
+    def cancel(self) -> None:
         if self._worker is not None:
             self._worker.cancel()
+
+    def _cancel(self) -> None:
+        self.cancel()
+
+    def _stop_worker(self) -> None:
+        self.cancel()
+        self._teardown()
 
     def _teardown(self) -> None:
         if self._thread is not None:
@@ -254,21 +268,18 @@ class PoisoningDialog(QDialog):
     @Slot(int, float)
     def _on_case(self, index: int, k: float) -> None:
         self._k[index] = k
-        self.status.setText(f"{_CASES[index]}: k = {k:.5f}")
+        text = f"{_CASES[index]}: k = {k:.5f}"
+        self.status.setText(text)
+        self.progressed.emit(index + 1, 3, text)
 
-    @Slot(object)
-    def _on_finished(self, info) -> None:
-        self._teardown()
-        self.run_btn.setEnabled(True)
-        self.stop_btn.setEnabled(False)
-        if not ({0, 1, 2} <= self._k.keys()):
-            self.status.setText("Stopped before all cases completed.")
-            return
-        rho = {i: reactivity.reactivity_pcm(self._k[i]) for i in (0, 1, 2)}
-        sm_worth = rho[1] - rho[0]
-        xe_worth = rho[2] - rho[1]
-        total = rho[2] - rho[0]
-        sigma = (info or {}).get("sigma", {})
+    @staticmethod
+    def _worths(k: list[float]) -> tuple[float, float, float]:
+        rho = [reactivity.reactivity_pcm(v) for v in k]
+        return rho[1] - rho[0], rho[2] - rho[1], rho[2] - rho[0]   # Sm, Xe, total
+
+    def _render(self, k: list[float], sigma: dict) -> None:
+        """The worth table and its cross-section note (finish path and reload)."""
+        sm_worth, xe_worth, total = self._worths(k)
         if sigma:
             note = (f"Spectrum-averaged σ: σ_f(U235) = {sigma.get('sigma_f_u235', 0):.1f} b, "
                     f"σ_a(Xe135) = {sigma.get('sigma_a_xe', 0):.3g} b, "
@@ -277,37 +288,57 @@ class PoisoningDialog(QDialog):
             note = "Used 2200 m/s cross sections (spectrum averaging unavailable)."
         self.result.setText(
             "<table cellpadding=4>"
-            f"<tr><td><b>Clean k</b></td><td>{self._k[0]:.5f}</td><td></td></tr>"
+            f"<tr><td><b>Clean k</b></td><td>{k[0]:.5f}</td><td></td></tr>"
             f"<tr><td>Sm-149 worth</td><td>{sm_worth:+.0f} pcm</td>"
-            f"<td>(k → {self._k[1]:.5f})</td></tr>"
+            f"<td>(k → {k[1]:.5f})</td></tr>"
             f"<tr><td>Xe-135 worth</td><td>{xe_worth:+.0f} pcm</td>"
-            f"<td>(k → {self._k[2]:.5f})</td></tr>"
+            f"<td>(k → {k[2]:.5f})</td></tr>"
             f"<tr><td><b>Total poison worth</b></td><td><b>{total:+.0f} pcm</b></td>"
             f"<td></td></tr>"
             "</table>"
             f"<p style='color:{theme.current().muted}'>{note} Typical reference: Xe-135 ≈ −2600 to −3000 pcm, "
             "Sm-149 ≈ −900 to −1300 pcm.</p>"
         )
+
+    @Slot(object)
+    def _on_finished(self, info) -> None:
+        self._teardown()
+        self._end()
+        if not ({0, 1, 2} <= self._k.keys()):
+            self.status.setText("Stopped before all cases completed.")
+            return
+        k = [self._k[0], self._k[1], self._k[2]]
+        sigma = dict((info or {}).get("sigma", {}) or {})
+        self._render(k, sigma)
+        sm_worth, xe_worth, total = self._worths(k)
         self.status.setText("Done.")
-        from datetime import datetime, timezone
-
-        from nbeast.core.studies import StudyResult
-
-        self.studyResult.emit(StudyResult(
+        self._emit_result(
             ok=True, summary=f"Xe-135 {xe_worth:+.0f} pcm, Sm-149 {sm_worth:+.0f} pcm "
             f"(total {total:+.0f})",
             scalars={"xe_worth": xe_worth, "sm_worth": sm_worth, "total": total,
-                     "clean_k": self._k[0]},
-            created_utc=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")))
+                     "clean_k": k[0]},
+            data={"k": k, "sigma": sigma})
+
+    def load_result(self, result) -> bool:
+        data = dict(result.data or {})
+        k = data.get("k")
+        if not k or len(k) < 3:
+            self.result.setText("")
+            return False
+        self._k = {i: float(v) for i, v in enumerate(k[:3])}
+        self._render([float(v) for v in k[:3]], dict(data.get("sigma") or {}))
+        self.status.setText(result.summary)
+        self._result_shown = True
+        return True
 
     @Slot(str)
     def _on_failed(self, message: str) -> None:
         self._teardown()
-        self.run_btn.setEnabled(True)
-        self.stop_btn.setEnabled(False)
+        self._end()
         self.status.setText(f"Error: {message}")
 
-    def closeEvent(self, event) -> None:
-        self._cancel()
-        self._teardown()
-        super().closeEvent(event)
+
+class PoisoningDialog(PanelDialog):
+    panel_class = PoisoningPanel
+    title = "Reactor poisoning — Xe-135 / Sm-149 worth"
+    size = (560, 480)

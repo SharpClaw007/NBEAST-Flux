@@ -176,3 +176,79 @@ def test_depletion_finish_stores_std(win):
     p._on_finished(SimpleNamespace(error=None, days=[0.0, 30.0], keff=[1.3, 1.27],
                                    keff_std=[1e-3, 1e-3]))
     assert out[0].points == [(0.0, 1.3, 1e-3), (30.0, 1.27, 1e-3)] and out[0].warnings
+
+
+# ---- poisoning / multigroup ------------------------------------------------------------
+TABLE = {"n_groups": 2, "group_edges_eV": [0.0, 0.625, 2e7],
+         "group_bounds_eV": [[0.625, 2e7], [0.0, 0.625]], "mgxs_types": ["total", "absorption"],
+         "domains": {"fuel": {"total": {"mean": [0.3, 0.5], "std": [0.0, 0.0]},
+                              "absorption": {"mean": [0.01, 0.1], "std": [0.0, 0.0]}}}}
+
+
+def test_poisoning_params_round_trip(win):
+    from nbeast.gui.poisoning_dialog import PoisoningPanel
+
+    p = PoisoningPanel(win, "poisoning")
+    p.load_config(cfg("poisoning", level="1e14", batches=30, particles=500))
+    assert p.params() == dict(level="1e14", batches=30, particles=500)
+    assert p.level_combo.currentData() == 1e14
+
+
+def test_poisoning_reload_shows_the_worth_table(win):
+    from nbeast.gui.poisoning_dialog import PoisoningPanel
+
+    p = PoisoningPanel(win, "poisoning")
+    assert p.load_result(StudyResult(
+        ok=True, summary="Xe-135 -2700 pcm",
+        data={"k": [1.30, 1.285, 1.24],
+              "sigma": {"sigma_f_u235": 40.0, "sigma_a_xe": 1e6, "sigma_a_sm": 6e4}}))
+    text = p.result.text()
+    assert "Xe-135 worth" in text and "Spectrum-averaged" in text and "Typical reference" in text
+
+
+def test_poisoning_finish_stores_case_k(win):
+    from nbeast.gui.poisoning_dialog import PoisoningPanel
+
+    p = PoisoningPanel(win, "poisoning")
+    out = []
+    p.studyResult.connect(out.append)
+    p._k = {0: 1.30, 1: 1.285, 2: 1.24}
+    p._on_finished({"sigma": {}})
+    assert out[0].data["k"] == [1.30, 1.285, 1.24] and "xe_worth" in out[0].scalars
+
+
+def test_mgxs_params_and_reload(win, tmp_path):
+    from pathlib import Path
+
+    from nbeast.core import mgxs_gen
+    from nbeast.gui.mgxs_dialog import MgxsPanel
+
+    p = MgxsPanel(win, "mgxs")
+    saved = dict(structure="CASMO-4", domain="cell", batches=50, particles=700)
+    p.load_config(cfg("mgxs", **saved))
+    assert p.params() == saved
+    assert p.load_result(StudyResult(ok=True, summary="2-group constants",
+                                     data={"table": TABLE}))
+    assert p.table.rowCount() == 2 and p.export_csv_btn.isEnabled()
+    out = mgxs_gen.export_constants(p._table, str(tmp_path / "x.csv"), fmt="csv")
+    assert Path(out).exists()
+
+
+def test_mgxs_table_is_stored_as_plain_json(win):
+    import numpy as np
+
+    from nbeast.gui.analysis_panel import jsonable
+
+    assert json.dumps(jsonable({"a": np.float64(1.5), "b": np.arange(2), "c": (1, 2)})) == \
+        '{"a": 1.5, "b": [0, 1], "c": [1, 2]}'
+
+
+def test_old_results_fall_back_to_summary(win):
+    from nbeast.gui.mgxs_dialog import MgxsPanel
+    from nbeast.gui.poisoning_dialog import PoisoningPanel
+
+    old = StudyResult(ok=True, summary="2-group constants for 3 domains",
+                      scalars={"n_groups": 2})
+    assert MgxsPanel(win, "mgxs").load_result(old) is False
+    assert PoisoningPanel(win, "poisoning").load_result(StudyResult(ok=True, summary="Xe")) \
+        is False
