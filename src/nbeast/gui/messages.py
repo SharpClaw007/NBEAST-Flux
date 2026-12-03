@@ -8,7 +8,7 @@ visible); the main window mirrors its status-bar traffic here via ``log()``.
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
@@ -26,8 +26,11 @@ _MAX_LINES = 500
 
 
 class MessagesStrip(QWidget):
+    logged = Signal(str)   # the level of each message logged ("info" / "warning" / "error")
+
     def __init__(self, parent=None):
         super().__init__(parent)
+        self._embedded = False
         theme.on_change(self, lambda strip: strip._recolour())
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -87,12 +90,14 @@ class MessagesStrip(QWidget):
         while self.list.count() > _MAX_LINES:
             self.list.takeItem(0)
         self.list.scrollToBottom()
+        self.logged.emit(level)
 
     # ---- progress ---------------------------------------------------------------
     def start_progress(self, total: int, label: str = "") -> None:
         self.progress.setRange(0, max(total, 1))
         self.progress.setValue(0)
-        self.progress.show()
+        if not self._embedded:          # embedded: the run bar shows the progress
+            self.progress.show()
         self.progress_label.setText(label)
 
     def set_progress(self, value: int, label: str = "") -> None:
@@ -108,6 +113,15 @@ class MessagesStrip(QWidget):
     def clear_progress(self) -> None:
         self.progress.hide()
         self.progress_label.setText("")
+
+    def set_embedded(self, embedded: bool) -> None:
+        """Embedded under the run bar: the run bar owns the toggle and the progress,
+        so the strip keeps only its Copy button and the log itself."""
+        for widget in (self.toggle, self.progress, self.progress_label):
+            widget.setVisible(not embedded)
+        if embedded:
+            self.list.setVisible(True)
+        self._embedded = embedded
 
     # ---- collapse ------------------------------------------------------------------
     def _on_toggled(self, expanded: bool) -> None:

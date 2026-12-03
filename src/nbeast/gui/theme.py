@@ -217,6 +217,8 @@ QPushButton[role="run"] { background: $run; border-color: $run; color: #ffffff;
                           font-weight: 600; }
 QPushButton[role="stop"] { background: $stop; border-color: $stop; color: #ffffff;
                            font-weight: 600; }
+QPushButton[role="warning"] { color: $warning; border-color: $warning; }
+QWidget[role="run-bar"] { background: $bar; border-top: 1px solid $line; }
 QPushButton[role="primary"]:disabled, QPushButton[role="run"]:disabled,
 QPushButton[role="stop"]:disabled { background: $neutral_bg; border-color: $line;
                                     color: $disabled; }

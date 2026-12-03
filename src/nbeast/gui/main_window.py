@@ -223,8 +223,7 @@ class MainWindow(QMainWindow):
         view_menu.addSeparator()
         messages_action = QAction("Messages", self)
         messages_action.setShortcut("Ctrl+L")
-        messages_action.triggered.connect(
-            lambda: self.messages.toggle.setChecked(not self.messages.toggle.isChecked()))
+        messages_action.triggered.connect(lambda: self.run_bar.messages_button.toggle())
         view_menu.addAction(messages_action)
         view_menu.addSeparator()
         from PySide6.QtGui import QActionGroup
@@ -355,16 +354,15 @@ class MainWindow(QMainWindow):
         self.stop_action.triggered.connect(self.stop_run)
         self.addAction(self.stop_action)
 
+        # The buttons and the freshness badge live in the run bar (built with the
+        # shell, under every view); they are made here, next to their actions.
         self.run_button = self._make_action_button(
             self.run_action, "run", " ▶  Run ")
         self.stop_button = self._make_action_button(
             self.stop_action, "stop", " ■  Stop ")
-        tb.addWidget(self.run_button)
-        tb.addWidget(self.stop_button)
 
         self._fresh_badge = QLabel()
         self._fresh_badge.setContentsMargins(8, 0, 4, 0)
-        tb.addWidget(self._fresh_badge)
         self._set_freshness(self._freshness)
 
         tb.addSeparator()
@@ -484,20 +482,38 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.flux_view, "Flux map")
         self.tabs.addTab(self.spectrum_view, "Spectrum")
         self.tabs.addTab(self.excursion_view, "Excursion")
-        self.messages = MessagesStrip()
-        right = QSplitter(Qt.Vertical)
-        right.addWidget(self.tabs)
-        right.addWidget(self.messages)
-        right.setStretchFactor(0, 1)
-        right.setCollapsible(0, False)
+        # The expert shell's viewport slot: the guided shell borrows ``self.tabs``.
+        self._expert_viewport_slot = QWidget()
+        slot_layout = QVBoxLayout(self._expert_viewport_slot)
+        slot_layout.setContentsMargins(0, 0, 0, 0)
+        slot_layout.addWidget(self.tabs)
 
         self._splitter = QSplitter(Qt.Horizontal)
         self._splitter.addWidget(self.model_tree)
         self._splitter.addWidget(settings_pane)
-        self._splitter.addWidget(right)
+        self._splitter.addWidget(self._expert_viewport_slot)
         self._splitter.setStretchFactor(2, 1)
         self._splitter.setSizes([250, 300, 890])
-        self.setCentralWidget(self._splitter)
+
+        # -- the frame: shells over the (collapsed) messages strip and the run bar ----
+        from .run_bar import RunBar
+
+        self._shell_stack = QStackedWidget()
+        self._shell_stack.addWidget(self._splitter)          # page 0: expert shell
+        self.messages = MessagesStrip()
+        self.messages.set_embedded(True)
+        self.messages.hide()
+        self.run_bar = RunBar(self.run_button, self.stop_button, self._fresh_badge,
+                              self.messages)
+        self.run_bar.set_fixed_source(self._is_fixed_source)
+        self._frame = QWidget()
+        frame_layout = QVBoxLayout(self._frame)
+        frame_layout.setContentsMargins(0, 0, 0, 0)
+        frame_layout.setSpacing(0)
+        frame_layout.addWidget(self._shell_stack, 1)
+        frame_layout.addWidget(self.messages)
+        frame_layout.addWidget(self.run_bar)
+        self.setCentralWidget(self._frame)
 
         self._current_score: str | None = None
         self._rebuild_results_list()
@@ -665,6 +681,7 @@ class MainWindow(QMainWindow):
         self.properties.setRowCount(0)
         self._refresh_tree()
         self._reset_for_new_template()
+        self.run_bar.set_fixed_source(self._is_fixed_source)
 
     def _select_cad_template(self) -> None:
         from nbeast.core import cad
@@ -680,6 +697,7 @@ class MainWindow(QMainWindow):
         self.properties.setRowCount(0)
         self._refresh_tree()
         self._reset_for_new_template()
+        self.run_bar.set_fixed_source(self._is_fixed_source)
         self.statusBar().showMessage(
             "Custom CAD — click Geometry (or Run) to import a STEP file and assign materials."
         )
@@ -1478,6 +1496,7 @@ class MainWindow(QMainWindow):
     def _on_started(self, n_batches: int) -> None:
         self._total_batches = n_batches
         self.messages.start_progress(n_batches, "batch 0")
+        self.run_bar.start(n_batches)
         self.statusBar().showMessage(f"Running… 0/{n_batches} batches")
 
     def _on_batch(self, update) -> None:
@@ -1486,6 +1505,8 @@ class MainWindow(QMainWindow):
         )
         k_note = "" if update.keff is None else f"  k = {update.keff:.5f}"
         self.messages.set_progress(update.batch, f"batch {update.batch}/{self._total_batches}")
+        self.run_bar.set_batch(update.batch, self._total_batches)
+        self.run_bar.set_keff(update.keff, getattr(update, "keff_std", None))
         self.statusBar().showMessage(
             f"Running… batch {update.batch}/{self._total_batches}{k_note}"
         )
@@ -1495,6 +1516,8 @@ class MainWindow(QMainWindow):
         self.run_action.setEnabled(True)
         self.stop_action.setEnabled(False)
         self.messages.clear_progress()
+        self.run_bar.finish()
+        self.run_bar.set_keff(result.keff, getattr(result, "keff_std", None))
         k_txt = f"{result.keff:.5f}" if result.keff is not None else "n/a"
         if result.cancelled:
             self._log(f"Stopped at batch {len(result.batches)} (k ≈ {k_txt})", "warning")
@@ -1823,6 +1846,7 @@ class MainWindow(QMainWindow):
         self.run_action.setEnabled(True)
         self.stop_action.setEnabled(False)
         self.messages.clear_progress()
+        self.run_bar.finish()
         self._log(f"Error: {message}", "error")
 
     # ---- project + run history -------------------------------------------
