@@ -16,16 +16,16 @@ from PySide6.QtCore import Qt, QObject, QThread, Signal, Slot
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
-    QDialog,
     QDoubleSpinBox,
     QFormLayout,
     QHBoxLayout,
     QLabel,
-    QVBoxLayout,
+    QWidget,
 )
 
 from nbeast.core import data_uncertainty, decay
 from . import theme
+from .analysis_panel import AnalysisPanel, PanelDialog
 from .uikit import make_selectable
 
 
@@ -50,16 +50,24 @@ class _BandWorker(QObject):
 _J_PER_FISSION = 200.0e6 * 1.602_176_634e-19
 
 
-class DecayDialog(QDialog):
-    studyResult = Signal(object)
+class DecayPanel(AnalysisPanel):
+    """Computes instantly on every change (no transport): its result is always live."""
 
-    def __init__(self, main_window, parent=None):
-        super().__init__(parent)
-        self.main = main_window
-        self.setWindowTitle("Activation & decay heat")
-        self.resize(820, 640)
-        layout = QVBoxLayout(self)
+    kinds = ("activation",)
+    live = True
 
+    def __init__(self, main, kind: str | None = None, parent=None):
+        self._band_thread = None
+        self._band_worker = None
+        self._last_res = None
+        self._last_mode = None
+        super().__init__(main, kind, parent)
+        self.run_btn.hide()
+        self.stop_btn.hide()
+        if self.available:
+            self._compute()
+
+    def _build(self) -> None:
         if not decay.is_available():
             msg = QLabel(
                 "This analysis needs the optional <b>radioactivedecay</b> package.<br>"
@@ -67,14 +75,19 @@ class DecayDialog(QDialog):
                 "and reopen — the rest of NBEAST is unaffected.")
             msg.setWordWrap(True)
             make_selectable(msg)
-            layout.addWidget(msg)
+            self._controls_layout.addWidget(msg)
+            self.available = False
             self._available = False
+            self.status.setText("")
             return
+        self.available = True
         self._available = True
 
-        layout.addWidget(QLabel(
+        heading = QLabel(
             "What's left radioactive after shutdown, and for how long — decay heat, "
-            "activity, and γ source vs cooling time."))
+            "activity, and γ source vs cooling time.")
+        heading.setWordWrap(True)
+        self._form_layout.insertWidget(0, heading)
 
         form = QFormLayout()
         self.mode = QComboBox()
@@ -92,7 +105,7 @@ class DecayDialog(QDialog):
         form.addRow("Operating power:", self.power)
         form.addRow("Flux (activation):", self.flux)
         form.addRow("Irradiation time:", self.irr)
-        layout.addLayout(form)
+        self._controls_layout.addLayout(form)
 
         self._nd_check = QCheckBox(
             "Nuclear-data uncertainty (SANDY fission-yield covariances) — ±1σ band on activity")
@@ -100,28 +113,58 @@ class DecayDialog(QDialog):
         if not data_uncertainty.is_available():
             self._nd_check.setToolTip("Needs the optional sandy package.")
         self._nd_check.toggled.connect(self._toggle_bands)
-        layout.addWidget(self._nd_check)
-        self._band_thread = None
-        self._band_worker = None
+        self._controls_layout.addWidget(self._nd_check)
 
-        plots = QHBoxLayout()
+        plots = QWidget()
+        plots_layout = QHBoxLayout(plots)
+        plots_layout.setContentsMargins(0, 0, 0, 0)
         self.heat_plot = self._plot("decay heat (W)")
         self.act_plot = self._plot("activity (Bq)")
-        plots.addWidget(self.heat_plot)
-        plots.addWidget(self.act_plot)
-        layout.addLayout(plots, 1)
+        plots_layout.addWidget(self.heat_plot)
+        plots_layout.addWidget(self.act_plot)
+        self._make_preview({"plot": plots})
+        self.status.setText("")
 
-        self.status = QLabel("")
-        self.status.setWordWrap(True)
-        make_selectable(self.status)
-        layout.addWidget(self.status)
+    # ---- the panel contract ------------------------------------------------------
+    def _inputs(self):
+        return (self.mode, self.power, self.flux, self.irr, self._nd_check)
 
-        for w in (self.mode, self.power, self.flux, self.irr):
+    def params(self) -> dict:
+        if not self.available:
+            return dict(self._study_config.params) if self._study_config else {}
+        return {"mode": self.mode.currentText(), "power_mw": self.power.value(),
+                "flux": self.flux.value(), "irradiation_days": self.irr.value(),
+                "nd_band": bool(self._nd_check.isChecked())}
+
+    def _apply_params(self, p: dict) -> None:
+        if not self.available:
+            return
+        for w in self._inputs():
             w.blockSignals(True)
-        self._seed_from_config()
-        for w in (self.mode, self.power, self.flux, self.irr):
+        self.mode.setCurrentText(p.get("mode", "Fission products"))
+        self.power.setValue(float(p.get("power_mw", 100.0)))
+        self.flux.setValue(float(p.get("flux", 1e14)))
+        self.irr.setValue(float(p.get("irradiation_days", 365.0)))
+        self._nd_check.setChecked(bool(p.get("nd_band", False))
+                                  and self._nd_check.isEnabled())
+        for w in self._inputs():
             w.blockSignals(False)
         self._compute()
+
+    def load_result(self, result) -> bool:
+        return True                       # the view is already live
+
+    def phase(self) -> str:
+        return "result"
+
+    def _can_run(self) -> bool:
+        return False                      # no Run: it computes on every change
+
+    def cancel(self) -> None:
+        pass
+
+    def _stop_worker(self) -> None:
+        self._teardown_band()
 
     def _plot(self, ylabel: str) -> pg.PlotWidget:
         p = pg.PlotWidget()
@@ -132,18 +175,6 @@ class DecayDialog(QDialog):
         p.getAxis("left").enableAutoSIPrefix(False)     # log axis shows 10ⁿ, not ×1eN
         p.showGrid(x=True, y=True, alpha=0.25)
         return p
-
-    def _seed_from_config(self) -> None:
-        """Apply the active study's saved config to the controls."""
-        study = self.main.studies.get(self.main._active_study) if getattr(
-            self.main, "_active_study", None) else None
-        if study is None:
-            return
-        p = study.params
-        self.mode.setCurrentText(p.get("mode", "Fission products"))
-        self.power.setValue(float(p.get("power_mw", 100.0)))
-        self.flux.setValue(float(p.get("flux", 1e14)))
-        self.irr.setValue(float(p.get("irradiation_days", 365.0)))
 
     def _compute(self) -> None:
         if not getattr(self, "_available", False):
@@ -287,19 +318,23 @@ class DecayDialog(QDialog):
             self._band_thread.wait()
         self._band_thread = self._band_worker = None
 
-    def closeEvent(self, event) -> None:  # noqa: N802
-        self._teardown_band()
-        super().closeEvent(event)
-
     def _emit(self, res: dict, summary: str) -> None:
-        from datetime import datetime, timezone
-
-        from nbeast.core.studies import StudyResult
-
         points = [(float(t), float(h), float(a)) for t, h, a in
                   zip(res["cooling_s"], res["decay_heat_w"], res["activity_bq"])]
-        self.studyResult.emit(StudyResult(
-            ok=True, summary=summary, points=points,
-            scalars={"shutdown_decay_heat_w": res["decay_heat_w"][1],
-                     "n_species": res["n_species"]},
-            created_utc=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")))
+        self._emit_result(ok=True, summary=summary, points=points,
+                          scalars={"shutdown_decay_heat_w": res["decay_heat_w"][1],
+                                   "n_species": res["n_species"]})
+
+
+class DecayDialog(PanelDialog):
+    panel_class = DecayPanel
+    title = "Activation & decay heat"
+    size = (820, 640)
+
+    def __init__(self, main_window, parent=None):
+        super().__init__(main_window, parent)
+        # Launched from an activation study: start from its saved settings.
+        sid = getattr(main_window, "_active_study", None)
+        config = main_window.studies.get(sid) if sid else None
+        if config is not None and config.kind == "activation":
+            self.panel.load_config(config)

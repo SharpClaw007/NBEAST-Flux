@@ -1357,7 +1357,6 @@ class MainWindow(QMainWindow):
 
         excursion, measured = payload
         meta = self._excursion_meta
-        self._release_excursion()
         self.messages.clear_progress()
         self._set_freshness("fresh")
 
@@ -1391,6 +1390,7 @@ class MainWindow(QMainWindow):
                 created_utc=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")))
             self._refresh_studies()
             self.study_pane.refresh_result()
+        self._release_excursion()        # last: the result is stored when the lock lifts
 
     def _release_excursion(self) -> None:
         owner = getattr(self, "_excursion_owner", None)
@@ -1399,10 +1399,10 @@ class MainWindow(QMainWindow):
             self.arbiter.release(owner)
 
     def _on_excursion_failed(self, message: str) -> None:
-        self._release_excursion()
         self.messages.clear_progress()
         self._set_freshness("stale" if self._run_signature_done else "none")
         self._log(f"Excursion failed: {message}", "error")
+        self._release_excursion()
 
     def _show_group_editors(self, group: str) -> None:
         self.settings_header.setText(f"Model ▸ {group}")

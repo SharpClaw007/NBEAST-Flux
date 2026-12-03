@@ -252,3 +252,75 @@ def test_old_results_fall_back_to_summary(win):
     assert MgxsPanel(win, "mgxs").load_result(old) is False
     assert PoisoningPanel(win, "poisoning").load_result(StudyResult(ok=True, summary="Xe")) \
         is False
+
+
+# ---- activation / excursion ------------------------------------------------------------
+@pytest.fixture
+def godiva(qapp, tmp_path):
+    w = MainWindow(run_root=tmp_path, project_dir=tmp_path / "g")
+    w.set_template("Godiva")
+    yield w
+    w.close()
+
+
+def test_decay_params_round_trip_and_live_result(godiva):
+    from nbeast.gui.decay_dialog import DecayPanel
+
+    p = DecayPanel(godiva, "activation")
+    if not p.available:
+        pytest.skip("radioactivedecay not installed")
+    out = []
+    p.studyResult.connect(out.append)
+    saved = dict(mode="Fission products", power_mw=200.0, flux=1e14, irradiation_days=100.0,
+                 nd_band=False)
+    p.load_config(cfg("activation", **saved))
+    assert p.params() == saved and p.phase() == "result" and p.run_btn.isHidden()
+    assert out and out[-1].points and not godiva.arbiter.busy
+
+
+def test_decay_dialog_seeds_from_the_active_study(godiva):
+    from nbeast.gui.decay_dialog import DecayDialog
+
+    godiva._add_study("activation")
+    sid = next(c.study_id for c in godiva.studies.configs() if c.kind == "activation")
+    c = godiva.studies.get(sid)
+    c.params = {"power_mw": 250.0}
+    godiva.studies.update(c)
+    godiva._active_study = sid
+    d = DecayDialog(godiva)
+    if d.panel.available:
+        assert d.power.value() == 250.0
+    d.close()
+
+
+def test_study_fields_form_round_trip(qapp):
+    from nbeast.core.studies import STUDY_KINDS
+    from nbeast.gui.studies import StudyFieldsForm
+
+    f = StudyFieldsForm()
+    f.set_fields(STUDY_KINDS["excursion"].fields, {"system": "Pu", "mass_kg": 12.0}, [])
+    assert f.values() == {"system": "Pu", "mass_kg": 12.0}
+
+
+def test_excursion_panel_runs_through_the_window(godiva, monkeypatch):
+    from nbeast.gui.excursion_panel import ExcursionPanel
+
+    godiva._add_study("excursion")
+    sid = next(c.study_id for c in godiva.studies.configs() if c.kind == "excursion")
+    monkeypatch.setattr(godiva.excursion_controller, "start", lambda *a, **k: None)
+    p = ExcursionPanel(godiva, "excursion")
+    p.owner_id = sid
+    p.load_config(godiva.studies.get(sid))
+    p.start()
+    assert godiva.arbiter.owner == sid and p.running and p.phase() == "run"
+    assert p.preview is None
+    godiva._on_excursion_failed("boom")
+    assert not p.running and not godiva.arbiter.busy
+
+
+def test_excursion_reload_needs_a_saved_run(godiva):
+    from nbeast.gui.excursion_panel import ExcursionPanel
+
+    p = ExcursionPanel(godiva, "excursion")
+    p.owner_id = "study-404"
+    assert p.load_result(StudyResult(ok=True, summary="x")) is False

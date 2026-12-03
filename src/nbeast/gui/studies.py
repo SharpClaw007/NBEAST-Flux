@@ -102,69 +102,29 @@ class StudyStore:
         return StudyResult.from_dict(data) if data else None
 
 
-class StudyPane(QWidget):
-    """Config form + Run + last-result summary for one study (lives in the settings pane)."""
+class StudyFieldsForm(QWidget):
+    """A form for a study kind's declared fields (``StudyKind.fields``)."""
 
-    runRequested = Signal(str)      # study_id
-    loadRequested = Signal(str)     # study_id (reload a k-eff study's saved run)
-
-    def __init__(self, store: StudyStore, parent=None):
+    def __init__(self, parent=None):
         super().__init__(parent)
-        self._store = store
-        self._config: StudyConfig | None = None
-        self._param_choices: list[tuple[str, str]] = []   # (key, label) for "param" fields
+        self._fields: tuple = ()
+        self._param_choices: list[tuple[str, str]] = []
         self._editors: dict = {}
-        theme.on_change(self, lambda pane: pane.refresh_result())   # result text has colours
+        self._form = QFormLayout(self)
+        self._form.setContentsMargins(0, 0, 0, 0)
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        self._summary = QLabel(core_studies.STUDY_KINDS["keff"].summary)
-        self._summary.setWordWrap(True)
-        theme.set_role(self._summary, "muted")
-        layout.addWidget(self._summary)
-
-        self._form = QFormLayout()
-        layout.addLayout(self._form)
-
-        buttons = QHBoxLayout()
-        self._run_btn = QPushButton("▶ Run study")
-        self._run_btn.clicked.connect(self._on_run)
-        self._load_btn = QPushButton("Load saved run")
-        self._load_btn.clicked.connect(self._on_load)
-        self._load_btn.hide()
-        buttons.addWidget(self._run_btn)
-        buttons.addWidget(self._load_btn)
-        buttons.addStretch(1)
-        layout.addLayout(buttons)
-
-        self._result = QLabel("")
-        self._result.setWordWrap(True)
-        self._result.setTextFormat(Qt.RichText)
-        layout.addWidget(self._result)
-        layout.addStretch(1)
-
-    def set_param_choices(self, choices: list[tuple[str, str]]) -> None:
-        self._param_choices = choices
-
-    def show_study(self, config: StudyConfig) -> None:
-        self._config = config
-        spec = config.spec
-        self._summary.setText(spec.summary if spec else "")
-        self._clear_form()
+    def set_fields(self, fields, params: dict, param_choices: list[tuple[str, str]]) -> None:
+        self._fields = tuple(fields)
+        self._param_choices = list(param_choices)
+        while self._form.rowCount():
+            self._form.removeRow(0)
         self._editors = {}
-        for field in (spec.fields if spec else ()):
-            editor = self._make_editor(field, config.params.get(field.key, field.default))
+        for field in self._fields:
+            editor = self._make_editor(field, params.get(field.key, field.default))
             if editor is not None:
                 self._editors[field.key] = editor
                 self._form.addRow(field.label + ":", editor)
                 editor.setToolTip(field.help)
-        self._load_btn.setVisible(config.kind in ("keff", "excursion"))
-        self._show_result(self._store.get_result(config.study_id))
-
-    # ---- form -----------------------------------------------------------------
-    def _clear_form(self) -> None:
-        while self._form.rowCount():
-            self._form.removeRow(0)
 
     def _make_editor(self, field, value):
         if field.kind == "int":
@@ -195,11 +155,10 @@ class StudyPane(QWidget):
             return w
         return None
 
-    def current_params(self) -> dict:
+    def values(self) -> dict:
         """Read the form back into a params dict."""
         out = {}
-        spec = self._config.spec if self._config else None
-        for field in (spec.fields if spec else ()):
+        for field in self._fields:
             editor = self._editors.get(field.key)
             if editor is None:
                 continue
@@ -210,6 +169,67 @@ class StudyPane(QWidget):
             else:
                 out[field.key] = editor.currentText()
         return out
+
+
+class StudyPane(QWidget):
+    """Config form + Run + last-result summary for one study (lives in the settings pane)."""
+
+    runRequested = Signal(str)      # study_id
+    loadRequested = Signal(str)     # study_id (reload a k-eff study's saved run)
+
+    def __init__(self, store: StudyStore, parent=None):
+        super().__init__(parent)
+        self._store = store
+        self._config: StudyConfig | None = None
+        self._param_choices: list[tuple[str, str]] = []   # (key, label) for "param" fields
+        theme.on_change(self, lambda pane: pane.refresh_result())   # result text has colours
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        self._summary = QLabel(core_studies.STUDY_KINDS["keff"].summary)
+        self._summary.setWordWrap(True)
+        theme.set_role(self._summary, "muted")
+        layout.addWidget(self._summary)
+
+        self._fields_form = StudyFieldsForm()
+        layout.addWidget(self._fields_form)
+
+        buttons = QHBoxLayout()
+        self._run_btn = QPushButton("▶ Run study")
+        self._run_btn.clicked.connect(self._on_run)
+        self._load_btn = QPushButton("Load saved run")
+        self._load_btn.clicked.connect(self._on_load)
+        self._load_btn.hide()
+        buttons.addWidget(self._run_btn)
+        buttons.addWidget(self._load_btn)
+        buttons.addStretch(1)
+        layout.addLayout(buttons)
+
+        self._result = QLabel("")
+        self._result.setWordWrap(True)
+        self._result.setTextFormat(Qt.RichText)
+        layout.addWidget(self._result)
+        layout.addStretch(1)
+
+    def set_param_choices(self, choices: list[tuple[str, str]]) -> None:
+        self._param_choices = choices
+
+    @property
+    def _editors(self) -> dict:
+        return self._fields_form._editors
+
+    def show_study(self, config: StudyConfig) -> None:
+        self._config = config
+        spec = config.spec
+        self._summary.setText(spec.summary if spec else "")
+        self._fields_form.set_fields(spec.fields if spec else (), config.params,
+                                     self._param_choices)
+        self._load_btn.setVisible(config.kind in ("keff", "excursion"))
+        self._show_result(self._store.get_result(config.study_id))
+
+    def current_params(self) -> dict:
+        """Read the form back into a params dict."""
+        return self._fields_form.values()
 
     # ---- result ----------------------------------------------------------------
     def _show_result(self, result: StudyResult | None) -> None:
