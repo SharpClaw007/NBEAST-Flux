@@ -247,18 +247,22 @@ class MainWindow(QMainWindow):
         help_menu.addAction(about_action)
 
         examples_menu = self.menuBar().addMenu("&Examples")
-        for label, key in (
-            ("Godiva — bare HEU sphere (k ≈ 1.0)", "godiva"),
-            ("PWR pin cell (k∞ ≈ 1.41)", "pincell"),
-            ("7×7 PWR fuel assembly", "assembly"),
-            ("Water shield slab (fixed source)", "shield"),
-        ):
+        for label, key in self.EXAMPLES:
             action = QAction(label, self)
             action.triggered.connect(lambda _checked=False, k=key: self.load_example(k))
             examples_menu.addAction(action)
 
         # Analysis tools live in the "Analysis" tab (beside Results / Run history),
         # built in _build_docks — not a menu.
+
+    # The examples offered in the Examples menu and on the guided Template step:
+    # (label, key into _EXAMPLES), in menu order.
+    EXAMPLES: tuple[tuple[str, str], ...] = (
+        ("Godiva — bare HEU sphere (k ≈ 1.0)", "godiva"),
+        ("PWR pin cell (k∞ ≈ 1.41)", "pincell"),
+        ("7×7 PWR fuel assembly", "assembly"),
+        ("Water shield slab (fixed source)", "shield"),
+    )
 
     # Curated starting points: (template, param overrides, quality, status hint).
     _EXAMPLES = {
@@ -733,6 +737,7 @@ class MainWindow(QMainWindow):
         # re-render the field on screen so its colorbar unit updates
         if self.tabs.currentWidget() is self.flux_view:
             self._rerender_current_result()
+        self.stateChanged.emit()
 
     def _field_bar_title(self, score: str) -> str:
         from nbeast.core import units
