@@ -219,6 +219,21 @@ QPushButton[role="stop"] { background: $stop; border-color: $stop; color: #fffff
                            font-weight: 600; }
 QPushButton[role="warning"] { color: $warning; border-color: $warning; }
 QWidget[role="run-bar"] { background: $bar; border-top: 1px solid $line; }
+
+QPushButton[role="step"] { background: transparent; border: 0; border-radius: 0;
+    border-bottom: 2px solid transparent; color: $muted; padding: 6px 10px; }
+QPushButton[role="step"]:hover { color: $text; }
+QPushButton[role="step"][state="done"] { color: $text; }
+QPushButton[role="step"][state="attention"] { color: $warning; }
+QPushButton[role="step"][current="true"] { color: $accent; border-bottom: 2px solid $accent;
+                                           font-weight: 600; }
+QPushButton[role="step"]:disabled { color: $disabled; background: transparent; }
+QPushButton[role="card"] { background: $panel; border: 1px solid $line; border-radius: 8px;
+                           text-align: left; padding: 10px; }
+QPushButton[role="card"]:checked { border-color: $accent; background: $selection; }
+QPushButton[role="segment"] { background: $field; border: 1px solid $line; }
+QPushButton[role="segment"]:checked { background: $accent; border-color: $accent;
+                                      color: $on_accent; }
 QPushButton[role="primary"]:disabled, QPushButton[role="run"]:disabled,
 QPushButton[role="stop"]:disabled { background: $neutral_bg; border-color: $line;
                                     color: $disabled; }
@@ -300,14 +315,20 @@ def apply(app, name: str | None = None) -> None:
     app.setStyleSheet(build_stylesheet(p))
 
 
-def set_role(widget, role: str | None) -> None:
-    """Give ``widget`` a theme role (``muted``, ``primary``, ``badge-good`` …); the
-    stylesheet styles it. Re-polishes so it takes effect on a live widget."""
-    widget.setProperty("role", role)
+def set_prop(widget, name: str, value) -> None:
+    """Set a dynamic property the stylesheet selects on (``role``, ``state``,
+    ``current`` …) and re-polish, so it takes effect on a live widget."""
+    widget.setProperty(name, value)
     style = widget.style()
     style.unpolish(widget)
     style.polish(widget)
     widget.update()
+
+
+def set_role(widget, role: str | None) -> None:
+    """Give ``widget`` a theme role (``muted``, ``primary``, ``badge-good`` …); the
+    stylesheet styles it."""
+    set_prop(widget, "role", role)
 
 
 def numeric_font(base=None):

@@ -345,3 +345,11 @@ def test_error_messages_recolour_on_switch(qapp, tmp_path):
 def test_saved_name_survives_a_non_string_value(settings):
     theme._settings().setValue("appearance/theme", ["dark", "light"])
     assert theme.saved_name() == "dark"
+
+
+# ---- Phase 2: guided roles ------------------------------------------------------
+def test_stylesheet_has_guided_roles():
+    sheet = theme.build_stylesheet(theme.DARK)
+    for needle in ('role="step"', 'state="attention"', 'current="true"',
+                   'QPushButton[role="card"]', 'role="segment"'):
+        assert needle in sheet
