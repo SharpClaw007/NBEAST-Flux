@@ -72,6 +72,9 @@ _FIELD_ENTRIES = (
 )
 _3D_SUFFIX = "__3d"
 
+# Run-quality presets: name -> (batches, particles per batch), in menu order.
+QUALITY_PRESETS = {"Quick": (50, 1000), "Standard": (100, 2000), "High": (200, 5000)}
+
 
 def _inactive_for(batches: int) -> int:
     from nbeast.core.runner import inactive_for   # the heuristic lives in core now
@@ -385,7 +388,7 @@ class MainWindow(QMainWindow):
         # Settings group (edited in Properties), not on the toolbar. Parented to the
         # window, never shown directly.
         self.quality_combo = QComboBox(self)
-        self.quality_combo.addItems(["Quick", "Standard", "High"])
+        self.quality_combo.addItems(list(QUALITY_PRESETS))
         self.quality_combo.setCurrentText("Standard")
         self.quality_combo.currentTextChanged.connect(self._apply_quality)
         self.batches_spin = QSpinBox(self)
@@ -409,8 +412,7 @@ class MainWindow(QMainWindow):
         self._apply_quality("Standard")
 
     def _apply_quality(self, name: str) -> None:
-        presets = {"Quick": (50, 1000), "Standard": (100, 2000), "High": (200, 5000)}
-        batches, particles = presets.get(name, (100, 2000))
+        batches, particles = QUALITY_PRESETS.get(name, QUALITY_PRESETS["Standard"])
         self.batches_spin.setValue(batches)
         self.particles_spin.setValue(particles)
 
@@ -1169,7 +1171,7 @@ class MainWindow(QMainWindow):
         self.properties.setRowCount(4)
         self.properties.setItem(0, 0, QTableWidgetItem("Quality preset"))
         qcombo = QComboBox()
-        qcombo.addItems(["Quick", "Standard", "High"])
+        qcombo.addItems(list(QUALITY_PRESETS))
         qcombo.setCurrentText(self.quality_combo.currentText())
         qcombo.currentTextChanged.connect(self._on_quality_selected)
         self.properties.setCellWidget(0, 1, qcombo)
