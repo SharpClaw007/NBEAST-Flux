@@ -155,10 +155,17 @@ class MainWindow(QMainWindow):
         self.excursion_controller.failed.connect(self._on_excursion_failed)
         self._excursion_meta: dict = {}
 
+        # The single owner of "something is running" (baseline run, excursion, studies).
+        from .run_arbiter import RunArbiter
+
+        self.arbiter = RunArbiter(self)
+        self._edit_locked = False
+
         self._build_menu()
         self._build_toolbar()
         self._build_shell()
         self._build_guided()
+        self.arbiter.changed.connect(self._on_busy_changed)
         self._restore_from_project()
         self._sanitize_material_values()
         self._prune_incompatible_studies()   # drop stale studies (e.g. excursion on a lattice)
@@ -173,10 +180,12 @@ class MainWindow(QMainWindow):
         file_menu = self.menuBar().addMenu("&File")
         new_project_action = QAction("New project…", self)
         new_project_action.triggered.connect(self._new_project)
+        self._new_project_action = new_project_action
         file_menu.addAction(new_project_action)
         open_project_action = QAction("Open project…", self)
         open_project_action.setShortcut("Ctrl+O")
         open_project_action.triggered.connect(self._open_project)
+        self._open_project_action = open_project_action
         file_menu.addAction(open_project_action)
         save_action = QAction("Save project state", self)
         save_action.setShortcut("Ctrl+S")
@@ -212,12 +221,12 @@ class MainWindow(QMainWindow):
             file_menu.addAction(setup_action)
 
         edit_menu = self.menuBar().addMenu("&Edit")
-        undo_action = self.doc.undo_stack.createUndoAction(self, "Undo")
-        undo_action.setShortcut("Ctrl+Z")                 # ⌘Z on macOS
-        redo_action = self.doc.undo_stack.createRedoAction(self, "Redo")
-        redo_action.setShortcut("Ctrl+Shift+Z")           # ⇧⌘Z on macOS
-        edit_menu.addAction(undo_action)
-        edit_menu.addAction(redo_action)
+        self._undo_action = self.doc.undo_stack.createUndoAction(self, "Undo")
+        self._undo_action.setShortcut("Ctrl+Z")                 # ⌘Z on macOS
+        self._redo_action = self.doc.undo_stack.createRedoAction(self, "Redo")
+        self._redo_action.setShortcut("Ctrl+Shift+Z")           # ⇧⌘Z on macOS
+        edit_menu.addAction(self._undo_action)
+        edit_menu.addAction(self._redo_action)
         self.doc.undo_stack.indexChanged.connect(self._on_undo_redo)
 
         self._icon_actions = [(open_project_action, "folder-open"), (save_action, "save"),
@@ -272,6 +281,7 @@ class MainWindow(QMainWindow):
         help_menu.addAction(about_action)
 
         examples_menu = self.menuBar().addMenu("&Examples")
+        self._examples_menu = examples_menu
         for label, key in self.EXAMPLES:
             action = QAction(label, self)
             action.triggered.connect(lambda _checked=False, k=key: self.load_example(k))
@@ -312,6 +322,8 @@ class MainWindow(QMainWindow):
                     roles[role_key] = defaults.get(role_key, mat_key)
 
     def load_example(self, key: str) -> None:
+        if self._refuse_edit():
+            return
         template, overrides, quality, hint = self._EXAMPLES[key]
         self.set_template(template)
         values = self.spec.defaults()
@@ -868,6 +880,13 @@ class MainWindow(QMainWindow):
             self._set_freshness("none")
 
     def set_template(self, name: str) -> None:
+        if self._edit_locked:
+            if self.template_combo.currentText() != self._template:
+                self.template_combo.blockSignals(True)
+                self.template_combo.setCurrentText(self._template)    # revert
+                self.template_combo.blockSignals(False)
+            self._refuse_edit()
+            return
         if name == CAD_TEMPLATE:
             self._select_cad_template()
             return
@@ -903,7 +922,51 @@ class MainWindow(QMainWindow):
     def set_param(self, key: str, value: float) -> None:
         """Programmatic + UI entry point for editing a parameter (undoable). The tree
         refreshes via the document signal (not Properties — keep editor focus)."""
+        if self._refuse_edit():
+            return
         self.doc.edit_param(key, value)
+
+    # ---- one computation at a time: the run arbiter and the edit lock -------------
+    EDIT_LOCKED_MESSAGE = "Stop the run to edit the model."
+
+    @property
+    def edit_locked(self) -> bool:
+        return self._edit_locked
+
+    def _refuse_edit(self) -> bool:
+        """True (and say why in the status bar) when a run holds the model."""
+        if self._edit_locked:
+            self.statusBar().showMessage(self.EDIT_LOCKED_MESSAGE)
+            return True
+        return False
+
+    def _on_busy_changed(self, busy: bool) -> None:
+        self.run_action.setEnabled(not busy)
+        self.stop_action.setEnabled(busy)
+        self._set_edit_locked(busy)
+        self.stateChanged.emit()
+
+    def _set_edit_locked(self, locked: bool) -> None:
+        """Disable every way of editing the model (both shells) while anything runs.
+        Units and theme stay available: they change the display, not the model."""
+        self._edit_locked = locked
+        enabled = not locked
+        for key in ("template", "materials", "geometry", "settings"):
+            page = self.guided.pages.get(key) if hasattr(self, "guided") else None
+            if page is not None:
+                page.setEnabled(enabled)
+        self._settings_stack.widget(0).setEnabled(enabled)
+        self.template_combo.setEnabled(enabled)
+        for w in (self.quality_combo, self.batches_spin, self.particles_spin, self.seed_spin):
+            w.setEnabled(enabled)
+        # QUndoStack re-enables its own actions; an inactive stack keeps them off.
+        self.doc.undo_stack.setActive(enabled)
+        self._undo_action.setEnabled(enabled and self.doc.undo_stack.canUndo())
+        self._redo_action.setEnabled(enabled and self.doc.undo_stack.canRedo())
+        self.study_pane._run_btn.setEnabled(enabled)
+        self._new_project_action.setEnabled(enabled)
+        self._open_project_action.setEnabled(enabled)
+        self._examples_menu.setEnabled(enabled)
 
     # ---- display units ----------------------------------------------------
     def _absolute_units(self) -> bool:
@@ -1259,7 +1322,7 @@ class MainWindow(QMainWindow):
             material_selections=self._material_values.get(self._template, {}))
 
     def _run_excursion_study(self, config) -> None:
-        if self.controller.running or self.excursion_controller.running:
+        if self.arbiter.busy:
             return
         if self._moderated():
             self._log("Criticality excursion applies to a bare fissile assembly (e.g. Godiva). "
@@ -1273,8 +1336,9 @@ class MainWindow(QMainWindow):
         model = self._build_base_model(
             self.batches_spin.value(), self.particles_spin.value(),
             _inactive_for(self.batches_spin.value()), seed=self.seed_spin.value())
-        self.run_action.setEnabled(False)
-        self.stop_action.setEnabled(True)
+        if not self.arbiter.acquire(config.study_id, self.excursion_controller.cancel):
+            return
+        self._excursion_owner = config.study_id
         self._set_freshness("running")
         self.messages.start_progress(3, "excursion: 3 transport passes")
         self._log(f"Criticality excursion — {system_key.upper()}, {mass:.0f} kg fuel: "
@@ -1293,8 +1357,7 @@ class MainWindow(QMainWindow):
 
         excursion, measured = payload
         meta = self._excursion_meta
-        self.run_action.setEnabled(True)
-        self.stop_action.setEnabled(False)
+        self._release_excursion()
         self.messages.clear_progress()
         self._set_freshness("fresh")
 
@@ -1329,9 +1392,14 @@ class MainWindow(QMainWindow):
             self._refresh_studies()
             self.study_pane.refresh_result()
 
+    def _release_excursion(self) -> None:
+        owner = getattr(self, "_excursion_owner", None)
+        if owner is not None:
+            self._excursion_owner = None
+            self.arbiter.release(owner)
+
     def _on_excursion_failed(self, message: str) -> None:
-        self.run_action.setEnabled(True)
-        self.stop_action.setEnabled(False)
+        self._release_excursion()
         self.messages.clear_progress()
         self._set_freshness("stale" if self._run_signature_done else "none")
         self._log(f"Excursion failed: {message}", "error")
@@ -1520,7 +1588,7 @@ class MainWindow(QMainWindow):
         return combo
 
     def _on_material_selected(self, role_key: str, mat_key) -> None:
-        if not mat_key:
+        if not mat_key or self._refuse_edit():
             return
         self.doc.edit_material(role_key, mat_key)   # undoable; tree refreshes via signal
         mspec = materials.LIBRARY.get(mat_key)
@@ -1631,7 +1699,7 @@ class MainWindow(QMainWindow):
         )
 
     def start_run(self) -> None:
-        if self.controller.running:
+        if self.controller.running or self.arbiter.busy:
             return
         if self._is_cad:
             self._open_cad_import()   # CAD configures + runs inside its own dialog
@@ -1645,6 +1713,8 @@ class MainWindow(QMainWindow):
             )
             return
         model = self._build_model()
+        if not self.arbiter.acquire("baseline", self.controller.cancel):
+            return
         self._persist_state()  # remember the current model so reopening restores it
         self.monitor.reset()
         self.monitor.mark_inactive(0 if self._is_fixed_source else _inactive_for(self.batches_spin.value()))
@@ -1652,8 +1722,6 @@ class MainWindow(QMainWindow):
         self.flux_view.clear("Simulating…")
         self.model_tree.set_results_enabled(False)
         self._set_freshness("running")
-        self.run_action.setEnabled(False)
-        self.stop_action.setEnabled(True)
         self._log(f"Run started — {self._template}, {self.batches_spin.value()} batches × "
                   f"{self.particles_spin.value()} particles (seed {self.seed_spin.value()})")
         if self._identical_archived_run():
@@ -1689,8 +1757,7 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(text)
 
     def stop_run(self) -> None:
-        self.controller.cancel()
-        self.excursion_controller.cancel()
+        self.arbiter.cancel()
         self.statusBar().showMessage("Stopping…")
 
     def _on_started(self, n_batches: int) -> None:
@@ -1713,8 +1780,7 @@ class MainWindow(QMainWindow):
 
     def _on_finished(self, result) -> None:
         self.last_result = result
-        self.run_action.setEnabled(True)
-        self.stop_action.setEnabled(False)
+        self.arbiter.release("baseline")
         self.messages.clear_progress()
         self.run_bar.finish()
         self.run_bar.set_keff(result.keff, getattr(result, "keff_std", None))
@@ -2045,8 +2111,7 @@ class MainWindow(QMainWindow):
 
     def _on_failed(self, message: str) -> None:
         self.last_result = None
-        self.run_action.setEnabled(True)
-        self.stop_action.setEnabled(False)
+        self.arbiter.release("baseline")
         self.messages.clear_progress()
         self.run_bar.finish()
         self._log(f"Error: {message}", "error")
