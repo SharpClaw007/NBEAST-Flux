@@ -73,7 +73,7 @@ class AnalysisPanel(QObject):
         self.owner_id = f"panel-{id(self)}"
         self._running = False
         self._result_shown = False
-        self._config = None
+        self._study_config = None
 
         self.form = QWidget()
         self._form_layout = QVBoxLayout(self.form)
@@ -196,7 +196,7 @@ class AnalysisPanel(QObject):
         return None
 
     def load_config(self, config) -> None:
-        self._config = config
+        self._study_config = config
         self._apply_params(dict(config.params or {}))
         self._update_run_enabled()
 

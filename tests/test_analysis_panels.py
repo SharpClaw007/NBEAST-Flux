@@ -119,3 +119,60 @@ def test_dialog_wrapper_forwards_to_the_panel(win):
     d._points = [(1.0, 1.0, 0.0)]
     assert d.panel._points == [(1.0, 1.0, 0.0)]
     d.close()
+
+
+# ---- moderation / depletion ------------------------------------------------------------
+def test_moderation_params_and_reload(win):
+    from nbeast.gui.moderation_dialog import ModerationPanel
+
+    p = ModerationPanel(win, "moderation")
+    saved = dict(knob="pitch", lo=1.1, hi=1.9, points=6, batches=40, particles=800)
+    p.load_config(cfg("moderation", **saved))
+    assert p.params() == saved
+    assert p.load_result(StudyResult(ok=True, summary="Complete — 2 points",
+                                     points=[[10.0, 0.8, 0.0], [30.0, 1.2, 0.0]],
+                                     data={"knob": "density"}))
+    assert list(p.k_curve.getData()[1]) == [0.8, 1.2] and p.export_btn.isEnabled()
+
+
+def test_moderation_unknown_knob_falls_back(win):
+    from nbeast.gui.moderation_dialog import ModerationPanel
+
+    p = ModerationPanel(win, "moderation")
+    p.load_config(cfg("moderation", knob="nope"))
+    assert p.params()["knob"] == "density"
+
+
+def test_depletion_params_and_reload(win):
+    from nbeast.gui.depletion_dialog import DepletionPanel
+
+    p = DepletionPanel(win, "depletion")
+    saved = dict(steps=3, step_days=10.0, normalization="source-rate", value=1e16,
+                 integrator=p.integrator_combo.itemText(0), batches=20, particles=300)
+    p.load_config(cfg("depletion", **saved))
+    assert p.params() == saved
+    assert p.load_result(StudyResult(ok=True, summary="k vs burnup",
+                                     points=[[0.0, 1.3], [30.0, 1.27]]))
+    assert p.table.rowCount() == 2 and list(p._curve.getData()[1]) == [1.3, 1.27]
+
+
+def test_depletion_keeps_its_honesty_banner(win):
+    from PySide6.QtWidgets import QLabel
+
+    from nbeast.gui.depletion_dialog import DepletionPanel
+
+    p = DepletionPanel(win, "depletion")
+    assert "not benchmarked" in " ".join(lbl.text() for lbl in p.form.findChildren(QLabel))
+
+
+def test_depletion_finish_stores_std(win):
+    from types import SimpleNamespace
+
+    from nbeast.gui.depletion_dialog import DepletionPanel
+
+    p = DepletionPanel(win, "depletion")
+    out = []
+    p.studyResult.connect(out.append)
+    p._on_finished(SimpleNamespace(error=None, days=[0.0, 30.0], keff=[1.3, 1.27],
+                                   keff_std=[1e-3, 1e-3]))
+    assert out[0].points == [(0.0, 1.3, 1e-3), (30.0, 1.27, 1e-3)] and out[0].warnings

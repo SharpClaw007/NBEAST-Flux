@@ -14,22 +14,19 @@ import pyqtgraph as pg
 from PySide6.QtCore import QObject, Qt, QThread, Signal, Slot
 from PySide6.QtWidgets import (
     QComboBox,
-    QDialog,
     QDoubleSpinBox,
     QFileDialog,
     QFormLayout,
-    QHBoxLayout,
     QHeaderView,
     QLabel,
     QPushButton,
     QSpinBox,
     QTableWidget,
     QTableWidgetItem,
-    QVBoxLayout,
 )
 
 from . import theme
-from .uikit import make_selectable
+from .analysis_panel import AnalysisPanel, PanelDialog
 
 from nbeast.core import depletion
 from nbeast.core.depletion import DepletionConfig, DepletionRunner
@@ -58,28 +55,22 @@ class _DepletionWorker(QObject):
             self.failed.emit(str(exc))
 
 
-class DepletionDialog(QDialog):
-    studyResult = Signal(object)   # a core.studies.StudyResult when depletion completes
+class DepletionPanel(AnalysisPanel):
+    kinds = ("depletion",)
 
-    def __init__(self, main_window, parent=None):
-        super().__init__(parent)
-        self.main = main_window
-        self.setWindowTitle("Depletion / burnup")
-        self.resize(720, 620)
+    def __init__(self, main, kind: str | None = None, parent=None):
         self._thread = None
         self._worker = None
         self._result = None
         self._runner = None
+        self._points: list[tuple[float, float, float]] = []
+        super().__init__(main, kind, parent)
+        self.run_btn.setText("Run burnup")
+        reason = self._refusal()
+        if reason:
+            self.status.setText(reason)
 
-        self._build_ui()
-        if self.main._is_fixed_source:
-            self.run_btn.setEnabled(False)
-            self.status.setText("Depletion needs a fuel (eigenvalue) model — pick a "
-                                "reactor template, not the shield slab.")
-
-    def _build_ui(self) -> None:
-        layout = QVBoxLayout(self)
-
+    def _build(self) -> None:
         banner = QLabel(
             "⚠ <b>Workflow validated; burnup numbers are not benchmarked.</b> The depletion "
             "pipeline is verified end-to-end, but NBEAST has not validated its k-vs-burnup "
@@ -89,7 +80,7 @@ class DepletionDialog(QDialog):
         banner.setWordWrap(True)
         banner.setTextFormat(Qt.RichText)
         theme.set_role(banner, "banner-warning")
-        layout.addWidget(banner)
+        self._form_layout.insertWidget(0, banner)     # the first widget of the form
 
         form = QFormLayout()
 
@@ -129,25 +120,14 @@ class DepletionDialog(QDialog):
         self.particles_spin.setSingleStep(500)
         self.particles_spin.setValue(1000)
         form.addRow("Particles/batch:", self.particles_spin)
-        layout.addLayout(form)
+        self._controls_layout.addLayout(form)
 
-        controls = QHBoxLayout()
-        self.run_btn = QPushButton("Run burnup")
-        self.run_btn.clicked.connect(self._start)
-        self.stop_btn = QPushButton("Stop")
-        self.stop_btn.setEnabled(False)
-        self.stop_btn.clicked.connect(self._cancel)
         self.export_btn = QPushButton("Export CSV")
         self.export_btn.setEnabled(False)
         self.export_btn.clicked.connect(self._export)
-        for b in (self.run_btn, self.stop_btn, self.export_btn):
-            controls.addWidget(b)
-        layout.addLayout(controls)
+        self._export_layout.addWidget(self.export_btn)
 
-        self.status = QLabel(f"Chain: {depletion.chain_path()}")
-        make_selectable(self.status)
-        self.status.setWordWrap(True)
-        layout.addWidget(self.status)
+        self.status.setText(f"Chain: {depletion.chain_path()}")
 
         self.plot = pg.PlotWidget()
         theme.style_plot(self.plot)
@@ -157,14 +137,12 @@ class DepletionDialog(QDialog):
         self._curve = self.plot.plot([], [], symbol="o", symbolSize=6)
         theme.bind_pen(self._curve, 0, width=2)
         theme.bind_symbols(self._curve, 0)
-        layout.addWidget(self.plot, stretch=1)
 
         self.table = QTableWidget(0, 2)
         self.table.setHorizontalHeaderLabels(["days", "k-effective"])
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.table.verticalHeader().setVisible(False)
-        self.table.setMaximumHeight(160)
-        layout.addWidget(self.table)
+        self._make_preview({"plot": self.plot, "table": self.table})
 
     def _on_norm_changed(self) -> None:
         if self.norm_combo.currentIndex() == 0:
@@ -172,7 +150,50 @@ class DepletionDialog(QDialog):
         else:
             self.value_spin.setValue(1.0e16)    # n/s
 
+    # ---- settings ---------------------------------------------------------
+    def params(self) -> dict:
+        return {"steps": self.steps_spin.value(), "step_days": self.step_days_spin.value(),
+                "normalization": "power" if self.norm_combo.currentIndex() == 0
+                else "source-rate",
+                "value": self.value_spin.value(),
+                "integrator": self.integrator_combo.currentText(),
+                "batches": self.batches_spin.value(),
+                "particles": self.particles_spin.value()}
+
+    def _apply_params(self, params: dict) -> None:
+        self.steps_spin.setValue(int(params.get("steps", 5)))
+        self.step_days_spin.setValue(float(params.get("step_days", 30.0)))
+        self.norm_combo.setCurrentIndex(
+            1 if params.get("normalization") == "source-rate" else 0)
+        self._on_norm_changed()
+        if params.get("value") is not None:
+            self.value_spin.setValue(float(params["value"]))
+        integrator = params.get("integrator")
+        if integrator is not None and self.integrator_combo.findText(str(integrator)) >= 0:
+            self.integrator_combo.setCurrentText(str(integrator))
+        self.batches_spin.setValue(int(params.get("batches", 40)))
+        self.particles_spin.setValue(int(params.get("particles", 1000)))
+
     # ---- run --------------------------------------------------------------
+    def _refusal(self) -> str | None:
+        """Why Run is off (fixed source), else the missing-chain note, else None.
+        A missing chain does not disable Run (as before this phase); the run fails
+        with the runner's message and the gallery card already says "Needs chain data"."""
+        if self.main._is_fixed_source:
+            return ("Depletion needs a fuel (eigenvalue) model — pick a reactor "
+                    "template, not the shield slab.")
+        try:
+            ready = depletion.is_available()
+        except Exception:  # noqa: BLE001
+            ready = False
+        if not ready:
+            return ("Depletion needs a depletion chain file — download one in the "
+                    "Data Library.")
+        return None
+
+    def _can_run(self) -> bool:
+        return not self.main._is_fixed_source
+
     def _config(self) -> DepletionConfig:
         steps = [self.step_days_spin.value()] * self.steps_spin.value()
         if self.norm_combo.currentIndex() == 0:
@@ -203,6 +224,8 @@ class DepletionDialog(QDialog):
         if fuel is None:
             self.status.setText("No depletable (fuel) material in this model.")
             return
+        if not self._begin():
+            return
 
         self._runner = DepletionRunner(cross_sections=self.main._cross_sections)
         self._worker = _DepletionWorker(
@@ -216,20 +239,27 @@ class DepletionDialog(QDialog):
         self._worker.finished.connect(self._on_finished)
         self._worker.failed.connect(self._on_failed)
 
-        self.run_btn.setEnabled(False)
-        self.stop_btn.setEnabled(True)
         self.export_btn.setEnabled(False)
         self.status.setText("Depleting — this can take several minutes…")
+        self.progressed.emit(0, 0, self.status.text())
         self._thread.start()
 
     def _on_started(self, steps: int) -> None:
         self.status.setText(f"Depleting {steps} steps — this can take several minutes…")
+        self.progressed.emit(0, 0, self.status.text())
+
+    def _show_points(self) -> None:
+        self._curve.setData([p[0] for p in self._points], [p[1] for p in self._points])
+        self.table.setRowCount(len(self._points))
+        for r, (d, k, _s) in enumerate(self._points):
+            self.table.setItem(r, 0, QTableWidgetItem(f"{d:g}"))
+            self.table.setItem(r, 1, QTableWidgetItem(f"{k:.5f}"))
+        self.export_btn.setEnabled(bool(self._points))
 
     @Slot(object)
     def _on_finished(self, result) -> None:
         self._teardown()
-        self.run_btn.setEnabled(True)
-        self.stop_btn.setEnabled(False)
+        self._end()
         self._result = result
         if result.error:
             self.status.setText(f"Depletion failed: {result.error}")
@@ -237,35 +267,42 @@ class DepletionDialog(QDialog):
         if not result.keff:
             self.status.setText("Depletion produced no results (cancelled?).")
             return
-        self._curve.setData(result.days, result.keff)
-        self.table.setRowCount(len(result.days))
-        for r, (d, k) in enumerate(zip(result.days, result.keff)):
-            self.table.setItem(r, 0, QTableWidgetItem(f"{d:g}"))
-            self.table.setItem(r, 1, QTableWidgetItem(f"{k:.5f}"))
-        self.export_btn.setEnabled(True)
+        stds = list(getattr(result, "keff_std", None) or [0.0] * len(result.keff))
+        self._points = [(float(d), float(k), float(s))
+                        for d, k, s in zip(result.days, result.keff, stds)]
+        self._show_points()
         self.status.setText(f"Done — {len(result.days)} burnup points.")
-        from datetime import datetime, timezone
+        self._emit_result(
+            ok=True, summary=f"k vs burnup over {len(self._points)} points "
+            f"(k {result.keff[0]:.4f} → {result.keff[-1]:.4f})", points=self._points,
+            warnings=["Burnup numbers are not benchmarked (workflow-only validation)."])
 
-        from nbeast.core.studies import StudyResult
-
-        points = [(float(d), float(k)) for d, k in zip(result.days, result.keff)]
-        self.studyResult.emit(StudyResult(
-            ok=True, summary=f"k vs burnup over {len(points)} points "
-            f"(k {result.keff[0]:.4f} → {result.keff[-1]:.4f})", points=points,
-            warnings=["Burnup numbers are not benchmarked (workflow-only validation)."],
-            created_utc=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")))
+    def load_result(self, result) -> bool:
+        self._points = [(float(pt[0]), float(pt[1]), float(pt[2]) if len(pt) > 2 else 0.0)
+                        for pt in (result.points or [])]
+        self._show_points()
+        self.status.setText(result.summary)
+        self._result_shown = True
+        return True
 
     @Slot(str)
     def _on_failed(self, message: str) -> None:
         self._teardown()
-        self.run_btn.setEnabled(True)
-        self.stop_btn.setEnabled(False)
+        self._end()
         self.status.setText(f"Error: {message}")
 
-    def _cancel(self) -> None:
+    def cancel(self) -> None:
         if self._runner is not None:
             self._runner.cancel()
         self.status.setText("Stopping…")
+
+    def _cancel(self) -> None:
+        self.cancel()
+
+    def _stop_worker(self) -> None:
+        if self._runner is not None:
+            self._runner.cancel()
+        self._teardown()
 
     def _teardown(self) -> None:
         if self._thread is not None:
@@ -274,9 +311,9 @@ class DepletionDialog(QDialog):
         self._thread = self._worker = None
 
     def _export(self) -> None:
-        if not self._result or not self._result.keff:
+        if not self._points:
             return
-        path, _ = QFileDialog.getSaveFileName(self, "Export burnup data", "burnup.csv",
+        path, _ = QFileDialog.getSaveFileName(self.form, "Export burnup data", "burnup.csv",
                                               "CSV (*.csv)")
         if not path:
             return
@@ -285,11 +322,12 @@ class DepletionDialog(QDialog):
         with open(path, "w", newline="") as handle:
             writer = csv.writer(handle)
             writer.writerow(["days", "keff", "keff_std"])
-            for d, k, s in zip(self._result.days, self._result.keff, self._result.keff_std):
+            for d, k, s in self._points:
                 writer.writerow([d, k, s])
         self.status.setText(f"Exported to {path}")
 
-    def closeEvent(self, event) -> None:
-        self._cancel()
-        self._teardown()
-        super().closeEvent(event)
+
+class DepletionDialog(PanelDialog):
+    panel_class = DepletionPanel
+    title = "Depletion / burnup"
+    size = (720, 620)
