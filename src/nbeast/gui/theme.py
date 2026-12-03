@@ -220,6 +220,10 @@ QPushButton[role="stop"] { background: $stop; border-color: $stop; color: #fffff
 QPushButton[role="warning"] { color: $warning; border-color: $warning; }
 QWidget[role="run-bar"] { background: $bar; border-top: 1px solid $line; }
 
+QWidget[role="step-bar"] { background: $bar; border-bottom: 1px solid $line; }
+QWidget[role="guided-column"] { background: $bar; }
+QLabel[role="heading"] { font-size: 18px; font-weight: 600; }
+QLabel[role="project"] { font-weight: 600; }
 QPushButton[role="step"] { background: transparent; border: 0; border-radius: 0;
     border-bottom: 2px solid transparent; color: $muted; padding: 6px 10px; }
 QPushButton[role="step"]:hover { color: $text; }

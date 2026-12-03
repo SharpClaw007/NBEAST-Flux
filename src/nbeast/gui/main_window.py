@@ -17,6 +17,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
     QApplication,
+    QHBoxLayout,
     QCheckBox,
     QComboBox,
     QCompleter,
@@ -85,10 +86,16 @@ def _inactive_for(batches: int) -> int:
 class MainWindow(QMainWindow):
     # Anything a guided step's state depends on may have changed (see step_snapshot).
     stateChanged = Signal()
+    # The interface mode changed ("guided" or "expert").
+    modeChanged = Signal(str)
+
+    MODES = ("guided", "expert")
 
     def __init__(self, run_root: str | Path | None = None,
-                 project_dir: str | Path | None = None, parent=None):
+                 project_dir: str | Path | None = None, parent=None,
+                 mode: str | None = None):
         super().__init__(parent)
+        self._mode: str | None = None      # set last, by set_mode (see the end of __init__)
         self.setWindowTitle("NBEAST — neutron-flux Monte Carlo")
         from . import brand
 
@@ -151,6 +158,7 @@ class MainWindow(QMainWindow):
         self._build_menu()
         self._build_toolbar()
         self._build_shell()
+        self._build_guided()
         self._restore_from_project()
         self._sanitize_material_values()
         self._prune_incompatible_studies()   # drop stale studies (e.g. excursion on a lattice)
@@ -159,6 +167,7 @@ class MainWindow(QMainWindow):
         self._refresh_tree()
         self._refresh_history()
         self._update_title()
+        self.set_mode(self._initial_mode(mode))
 
     def _build_menu(self) -> None:
         file_menu = self.menuBar().addMenu("&File")
@@ -217,20 +226,33 @@ class MainWindow(QMainWindow):
         theme.on_change(self, lambda window: window._on_theme_changed())
 
         view_menu = self.menuBar().addMenu("&View")
+        from PySide6.QtGui import QActionGroup
+
+        mode_menu = view_menu.addMenu("Mode")
+        mode_group = QActionGroup(self)
+        mode_group.setExclusive(True)
+        self.mode_actions: dict[str, QAction] = {}
+        for name, label in (("guided", "Guided"), ("expert", "Expert")):
+            action = QAction(label, self, checkable=True)
+            action.triggered.connect(lambda _c=False, n=name: self._choose_mode(n))
+            mode_group.addAction(action)
+            mode_menu.addAction(action)
+            self.mode_actions[name] = action
+        view_menu.addSeparator()
+        self.view_actions: list[QAction] = []
         for i, label in enumerate(("Geometry", "Convergence", "Flux map", "Spectrum",
                                    "Excursion"), start=1):
             action = QAction(label, self)
             action.setShortcut(f"Ctrl+{i}")
-            action.triggered.connect(lambda _c=False, idx=i - 1: self.tabs.setCurrentIndex(idx))
+            action.triggered.connect(lambda _c=False, idx=i - 1: self._show_view_index(idx))
             view_menu.addAction(action)
+            self.view_actions.append(action)
         view_menu.addSeparator()
         messages_action = QAction("Messages", self)
         messages_action.setShortcut("Ctrl+L")
         messages_action.triggered.connect(lambda: self.run_bar.messages_button.toggle())
         view_menu.addAction(messages_action)
         view_menu.addSeparator()
-        from PySide6.QtGui import QActionGroup
-
         appearance = view_menu.addMenu("Appearance")
         group = QActionGroup(self)
         group.setExclusive(True)
@@ -339,14 +361,60 @@ class MainWindow(QMainWindow):
         tb.setMovable(False)
         self.addToolBar(tb)
 
-        tb.addWidget(QLabel(" Template: "))
+        # Top bar: logo, project › template, then (right-aligned) the mode switch and
+        # the unit system. The template is a dropdown in expert mode and a plain label
+        # in guided mode, where the Template step is where it is changed.
+        from PySide6.QtWidgets import QButtonGroup, QSizePolicy, QWidget
+
+        from . import brand
+
+        logo = QLabel()
+        logo.setPixmap(brand.logo_pixmap(20))
+        logo.setContentsMargins(2, 0, 6, 0)
+        tb.addWidget(logo)
+        self._project_label = QLabel()
+        theme.set_role(self._project_label, "project")
+        self._project_label.setToolTip("The open project (File ▸ Open project…).")
+        tb.addWidget(self._project_label)
+        chevron = QLabel("›")
+        theme.set_role(chevron, "muted")
+        chevron.setContentsMargins(6, 0, 6, 0)
+        tb.addWidget(chevron)
         self.template_combo = QComboBox()
         self.template_combo.addItems([*specs.SPECS.keys(), CAD_TEMPLATE])
         self.template_combo.setToolTip("Choose the model to simulate (or import custom CAD).")
         self.template_combo.currentTextChanged.connect(self.set_template)
-        tb.addWidget(self.template_combo)
+        self._template_combo_action = tb.addWidget(self.template_combo)
+        self._template_label = QLabel(self.doc.template)
+        self._template_label.setToolTip("The model being simulated. Change it on the "
+                                        "Template step.")
+        self._template_label_action = tb.addWidget(self._template_label)
+        self.doc.template_changed.connect(self._template_label.setText)
 
-        tb.addSeparator()
+        spacer = QWidget()
+        spacer.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        tb.addWidget(spacer)
+        mode_row = QWidget()
+        mode_layout = QHBoxLayout(mode_row)
+        mode_layout.setContentsMargins(0, 0, 0, 0)
+        mode_layout.setSpacing(0)
+        self._mode_group = QButtonGroup(self)
+        self._mode_group.setExclusive(True)
+        self.mode_buttons: dict[str, QPushButton] = {}
+        for name, label, tip in (
+                ("guided", "Guided", "Step-by-step: Template → Materials → … → Results."),
+                ("expert", "Expert", "The full Model Builder: tree, properties and studies.")):
+            button = QPushButton(label)
+            button.setCheckable(True)
+            button.setCursor(Qt.PointingHandCursor)
+            button.setToolTip(tip)
+            theme.set_role(button, "segment")
+            button.clicked.connect(lambda _c=False, n=name: self._choose_mode(n))
+            self._mode_group.addButton(button)
+            self.mode_buttons[name] = button
+            mode_layout.addWidget(button)
+        tb.addWidget(mode_row)
+
         # Run / Stop stay as QActions (they own the ⌘R / ⌘. shortcuts + enabled state),
         # but the toolbar shows prominent green/red macOS-style buttons that mirror them.
         self.run_action = QAction("▶ Run", self)
@@ -540,6 +608,128 @@ class MainWindow(QMainWindow):
         self._ensure_default_study()
         self._refresh_studies()
         self.tabs.setCurrentWidget(self.geometry_view)
+
+    # ---- interface mode (guided | expert) -------------------------------------
+    def _build_guided(self) -> None:
+        """The guided shell: page 1 of the shell stack. Built after the expert shell
+        so every view exists; it borrows ``self.tabs`` while it is the active mode."""
+        from .guided_shell import GuidedShell
+
+        self.guided = GuidedShell(self)
+        self._shell_stack.addWidget(self.guided)
+        self._last_guided_step = self.guided.current()
+        self._expert_entry_item = None
+
+    def _initial_mode(self, requested) -> str:
+        """The mode argument, else ``NBEAST_UI_MODE``, else the saved choice, else
+        guided. Anything that is not a string naming a mode counts as absent."""
+        def saved():
+            try:
+                return self._qsettings().value("interface/mode")
+            except Exception:  # noqa: BLE001 — never block startup on prefs
+                return None
+
+        for candidate in (requested, os.environ.get("NBEAST_UI_MODE"), saved()):
+            if isinstance(candidate, str) and candidate in self.MODES:
+                return candidate
+        return "guided"
+
+    @property
+    def mode(self) -> str | None:
+        return self._mode
+
+    def _choose_mode(self, name: str) -> None:
+        """The user picked a mode (toolbar switch or View ▸ Mode): switch and remember."""
+        self.set_mode(name)
+        try:
+            settings = self._qsettings()
+            settings.setValue("interface/mode", name)
+            settings.sync()
+        except Exception:  # noqa: BLE001
+            pass
+
+    def set_mode(self, name: str) -> None:
+        """Show the guided or the expert shell. The views move with the mode and the
+        selection is carried across; no model state changes."""
+        if name not in self.MODES:
+            raise ValueError(f"unknown interface mode: {name!r}")
+        previous = self._mode
+        if name != previous:
+            if name == "expert":
+                step = self.guided.current() if previous == "guided" else None
+                self._mode = "expert"
+                self._move_views(self._expert_viewport_slot)
+                self._shell_stack.setCurrentWidget(self._splitter)
+                if step is not None:
+                    self._last_guided_step = step
+                    self._select_tree_for_step(step)
+                self._expert_entry_item = self.model_tree.currentItem()
+            else:
+                target = self._step_for_tree() if previous == "expert" else None
+                self._mode = "guided"
+                self._move_views(self.guided.viewport_slot)
+                self._shell_stack.setCurrentWidget(self.guided)
+                self.guided.refresh()
+                for step in (target, self._last_guided_step, "run"):
+                    if step is not None and self.guided.go_to(step):
+                        break
+        self.tabs.tabBar().setVisible(name == "expert")
+        self._template_combo_action.setVisible(name == "expert")
+        self._template_label_action.setVisible(name == "guided")
+        for key in self.MODES:
+            self.mode_actions[key].setChecked(key == name)
+            self.mode_buttons[key].setChecked(key == name)
+        if name != previous:
+            self.modeChanged.emit(name)
+
+    def _move_views(self, slot) -> None:
+        slot.layout().addWidget(self.tabs)
+        self.tabs.show()
+
+    def _select_tree_for_step(self, step: str) -> None:
+        """Guided → expert: open the tree node that matches the step."""
+        groups = {"materials": "Materials", "geometry": "Geometry", "settings": "Settings"}
+        if step in groups:
+            item = self.model_tree.model_group(groups[step])
+            if item is None:
+                return
+            self.model_tree.setCurrentItem(item)
+            if not self._is_cad:      # a CAD group click would open the import panel
+                self._on_tree_click(item)
+        elif step == "results" and self._current_score:
+            self.model_tree.select_result(self._current_score)
+
+    def _step_for_tree(self) -> str | None:
+        """Expert → guided: the step that matches the tree's selection, or None (the
+        last guided step) when the user did not pick anything while in expert mode."""
+        item = self.model_tree.currentItem()
+        if item is None or item is self._expert_entry_item:
+            return None
+        kind = self.model_tree.node_kind(item)
+        if kind is None:
+            return None
+        what, payload = kind
+        if what == "group":
+            return {"Materials": "materials", "Geometry": "geometry",
+                    "Settings": "settings"}.get(str(payload))
+        if what == "result":
+            return "results"
+        if what == "study":
+            return "analyze"
+        return None
+
+    # View ▸ Geometry … Excursion: the step that owns each view, in tab order.
+    _VIEW_STEPS = ("geometry", "run", "results", "results", "analyze")
+
+    def _show_view_index(self, index: int) -> None:
+        if self._mode == "guided":
+            step = self._VIEW_STEPS[index]
+            current = self.guided.current()
+            if index == 0 and current in ("template", "materials", "geometry"):
+                step = current          # these steps already show the geometry
+            if not self.guided.go_to(step):
+                return
+        self.tabs.setCurrentIndex(index)
 
     # ---- document delegation ------------------------------------------------
     # State lives on self.doc; these properties keep the historical attribute names
@@ -1898,6 +2088,7 @@ class MainWindow(QMainWindow):
 
     def _update_title(self) -> None:
         self.setWindowTitle(f"NBEAST — {self.project.name}")
+        self._project_label.setText(self.project.name)
 
     def _refresh_history(self) -> None:
         self.model_tree.set_history(self.project.runs)
@@ -2423,6 +2614,7 @@ class MainWindow(QMainWindow):
         # subprocess running.
         self._persist_state()
         self._save_window_state()
+        self.guided.stop()
         self.controller.stop_and_wait()
         self.excursion_controller.stop_and_wait()
         if getattr(self, "_cad_dialog", None) is not None:

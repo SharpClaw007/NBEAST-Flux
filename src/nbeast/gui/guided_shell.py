@@ -1,0 +1,248 @@
+"""The guided shell — the default way to use NBEAST.
+
+A step bar across the top (Template → Materials → Geometry → Run settings → Run →
+Results → Analyze), one form per step in a column on the left, and a large preview
+on the right. The preview is the window's one ``tabs`` widget (moved here from the
+expert shell by ``MainWindow.set_mode``) with its tab bar hidden, so every view and
+every ``tabs.setCurrentWidget`` call keeps working in both modes.
+
+The shell owns no model state. Step states are derived from ``main.step_snapshot()``
+and pages read and write the window, so switching mode never loses anything.
+Steps are a guide, not a gate: only an ``unavailable`` step refuses to open.
+"""
+
+from __future__ import annotations
+
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtWidgets import (
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QScrollArea,
+    QSizePolicy,
+    QSplitter,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from . import steps, theme
+from .step_bar import StepBar
+from .step_pages import GeometryPage, MaterialsPage, StepPage, TemplatePage
+from .step_pages_run import AnalyzeInterimPage, ResultsPage, RunPage, SettingsPage
+
+_PAGES = (TemplatePage, MaterialsPage, GeometryPage, SettingsPage, RunPage, ResultsPage,
+          AnalyzeInterimPage)
+_MODEL_STEPS = ("template", "materials", "geometry")
+_COLUMN_WIDTH = 380
+_REFRESH_MS = 150
+
+
+class GuidedShell(QWidget):
+    def __init__(self, main, parent=None):
+        super().__init__(parent)
+        self.main = main
+        self._current = steps.STEPS[0][0]
+        self._states: dict[str, steps.StepState] = {}
+
+        # -- step bar ----------------------------------------------------------------
+        self.step_bar = StepBar()
+        self.step_bar.stepRequested.connect(self.go_to)
+        bar_holder = QWidget()
+        bar_holder.setAttribute(Qt.WA_StyledBackground, True)
+        theme.set_role(bar_holder, "step-bar")
+        bar_layout = QHBoxLayout(bar_holder)
+        bar_layout.setContentsMargins(8, 2, 8, 0)
+        bar_layout.addWidget(self.step_bar)
+
+        # -- left column: title, intro, the page, Back / Next ---------------------------
+        self.pages: dict[str, StepPage] = {}
+        self._page_stack = QStackedWidget()
+        for cls in _PAGES:
+            page = cls(main)
+            self.pages[page.key] = page
+            self._page_stack.addWidget(page)
+
+        self.title = QLabel()
+        theme.set_role(self.title, "heading")
+        self.intro = QLabel()
+        self.intro.setWordWrap(True)
+        theme.set_role(self.intro, "muted")
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.setWidget(self._page_stack)
+        self._scroll = scroll
+
+        self.back_button = QPushButton()
+        self.back_button.setCursor(Qt.PointingHandCursor)
+        self.back_button.clicked.connect(lambda: self._step_by(-1))
+        self.next_button = QPushButton()
+        self.next_button.setCursor(Qt.PointingHandCursor)
+        theme.set_role(self.next_button, "primary")
+        self.next_button.clicked.connect(lambda: self._step_by(+1))
+        footer = QHBoxLayout()
+        footer.setContentsMargins(0, 0, 0, 0)
+        footer.addWidget(self.back_button)
+        footer.addStretch(1)
+        footer.addWidget(self.next_button)
+
+        column = QWidget()
+        column.setAttribute(Qt.WA_StyledBackground, True)
+        theme.set_role(column, "guided-column")
+        column.setMinimumWidth(320)
+        column_layout = QVBoxLayout(column)
+        column_layout.setContentsMargins(18, 16, 14, 12)
+        column_layout.setSpacing(6)
+        column_layout.addWidget(self.title)
+        column_layout.addWidget(self.intro)
+        column_layout.addSpacing(8)
+        column_layout.addWidget(scroll, 1)
+        column_layout.addLayout(footer)
+        self._column = column
+
+        # -- right: the preview (the views, or the Run-settings preview) ----------------
+        self.viewport_slot = QWidget()
+        slot_layout = QVBoxLayout(self.viewport_slot)
+        slot_layout.setContentsMargins(8, 8, 8, 8)
+        self.preview_stack = QStackedWidget()
+        self.preview_stack.addWidget(self.viewport_slot)              # 0: the views
+        self.preview_stack.addWidget(self.pages["settings"].preview)  # 1: settings
+
+        self._splitter = QSplitter(Qt.Horizontal)
+        self._splitter.setChildrenCollapsible(False)
+        self._splitter.addWidget(column)
+        self._splitter.addWidget(self.preview_stack)
+        self._splitter.setStretchFactor(0, 0)
+        self._splitter.setStretchFactor(1, 1)
+        self._splitter.setSizes([_COLUMN_WIDTH, 1000])
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        layout.addWidget(bar_holder)
+        layout.addWidget(self._splitter, 1)
+
+        # -- wiring ---------------------------------------------------------------------
+        self._refresh_timer = QTimer(self)
+        self._refresh_timer.setSingleShot(True)
+        self._refresh_timer.setInterval(_REFRESH_MS)
+        self._refresh_timer.timeout.connect(self.refresh)
+        main.stateChanged.connect(self._refresh_timer.start)
+        main.tabs.currentChanged.connect(self._on_tab_changed)
+
+        self._show_page(self._current)
+
+    # ---- public -----------------------------------------------------------------
+    def current(self) -> str:
+        return self._current
+
+    def go_to(self, key: str) -> bool:
+        """Open a step. False, and nothing changes, when the step is unavailable."""
+        self._states = self._derive()
+        self.step_bar.set_states(self._states)
+        if key not in self._states or self._states[key].status == "unavailable":
+            return False
+        self._current = key
+        self.step_bar.set_current(key)
+        self._show_page(key)
+        self.pages[key].refresh()
+        self._update_nav()
+        if self._active():
+            self._show_view(key)
+        return True
+
+    def refresh(self) -> None:
+        """Recompute step states; update the step bar, the open page and Back / Next.
+        When the open step has become unavailable (results cleared), go to Run."""
+        self._refresh_timer.stop()
+        self._states = self._derive()
+        self.step_bar.set_states(self._states)
+        if self._states[self._current].status == "unavailable":
+            self.go_to("run")
+            return
+        self.pages[self._current].refresh()
+        self._update_nav()
+
+    def stop(self) -> None:
+        """Stop the pending refresh (the window is closing)."""
+        self._refresh_timer.stop()
+
+    # ---- internals --------------------------------------------------------------
+    def _active(self) -> bool:
+        return getattr(self.main, "mode", None) == "guided"
+
+    def _derive(self) -> dict[str, steps.StepState]:
+        return steps.derive_states(self.main.step_snapshot())
+
+    def _show_page(self, key: str) -> None:
+        page = self.pages[key]
+        # Only the open page counts towards the stack's size, so a short page does
+        # not scroll because a long one exists.
+        for other in self.pages.values():
+            policy = QSizePolicy.Preferred if other is page else QSizePolicy.Ignored
+            other.setSizePolicy(policy, policy)
+        self._page_stack.setCurrentWidget(page)
+        self._page_stack.adjustSize()
+        self.title.setText(page.title)
+        self.intro.setText(page.intro)
+        self.intro.setVisible(bool(page.intro))
+
+    def _show_view(self, key: str) -> None:
+        main = self.main
+        if key == "settings":
+            self.preview_stack.setCurrentIndex(1)
+            return
+        self.preview_stack.setCurrentIndex(0)
+        if key in _MODEL_STEPS:
+            main.tabs.setCurrentWidget(main.geometry_view)
+        elif key == "run":
+            main.tabs.setCurrentWidget(main.monitor)
+        elif key == "results":
+            if main.tabs.currentWidget() not in (main.flux_view, main.spectrum_view):
+                main.tabs.setCurrentWidget(main.flux_view)
+        # analyze: the view stays as it is
+
+    def _update_nav(self) -> None:
+        back, nxt = steps.neighbours(self._current)
+        for button, key, text in ((self.back_button, back, "← {}"),
+                                  (self.next_button, nxt, "{} →")):
+            button.setVisible(key is not None)
+            if key is None:
+                continue
+            state = self._states.get(key)
+            button.setText(text.format(state.label if state else key))
+            available = state is None or state.status != "unavailable"
+            button.setEnabled(available)
+            button.setToolTip("" if available else state.reason)
+
+    def _step_by(self, delta: int) -> None:
+        back, nxt = steps.neighbours(self._current)
+        target = back if delta < 0 else nxt
+        if target is not None:
+            self.go_to(target)
+
+    def _on_tab_changed(self, _index: int) -> None:
+        """A view was shown by something other than the step bar (a run starting, a
+        result being picked, a View-menu shortcut): follow it with the step."""
+        if not self._active():
+            return
+        main = self.main
+        view = main.tabs.currentWidget()
+        current = self._current
+        if view is main.geometry_view:
+            if current == "run":
+                main.tabs.setCurrentWidget(main.monitor)
+            elif current in ("results", "analyze"):
+                self.go_to("run")
+        elif view is main.monitor:
+            if current != "run":
+                self.go_to("run")
+        elif view in (main.flux_view, main.spectrum_view):
+            if current != "results":
+                self.go_to("results")
+        elif view is main.excursion_view:
+            if current != "analyze":
+                self.go_to("analyze")
