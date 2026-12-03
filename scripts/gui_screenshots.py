@@ -1,6 +1,11 @@
 """Off-screen screenshots of the NBEAST window and dialogs in a chosen theme.
 
-    python scripts/gui_screenshots.py --theme dark --out /tmp/shots
+    python scripts/gui_screenshots.py --theme dark --mode guided --out /tmp/shots
+
+``--mode guided`` (the default) shoots ``guided-<step>.png`` for the guided steps, then
+the dialogs. The Results step needs a result: pass ``--statepoint PATH`` (a finished
+run of the Pin cell template) to shoot it; without one it is reported as skipped.
+``--mode expert`` shoots the expert shell, its views and the dialogs.
 
 Runs no simulation, uses a throwaway project directory, and redirects QSettings to a
 temporary folder so it never touches your real preferences. Used for the docs and to
@@ -21,6 +26,9 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--theme", choices=("dark", "light"), default="dark")
+    parser.add_argument("--mode", choices=("guided", "expert"), default="guided")
+    parser.add_argument("--statepoint", type=Path, default=None,
+                        help="a Pin cell statepoint.h5, to shoot the guided Results step")
     parser.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
@@ -38,7 +46,8 @@ def main() -> int:
     app = QApplication.instance() or QApplication(sys.argv[:1])
     theme.apply(app, args.theme)
 
-    win = MainWindow(run_root=scratch / "runs", project_dir=scratch / "project")
+    win = MainWindow(run_root=scratch / "runs", project_dir=scratch / "project",
+                     mode=args.mode)
     win.set_template("Pin cell")
     win.resize(1440, 900)
     win.show()
@@ -62,13 +71,34 @@ def main() -> int:
         except Exception as exc:  # noqa: BLE001 — report every surface that can't render
             failures.append(f"{name}: {type(exc).__name__}: {exc}")
 
-    shoot(win, "shell")
-    for index, name in ((1, "convergence"), (3, "spectrum")):
-        win.tabs.setCurrentIndex(index)
-        shoot(win, name)
-    win.tabs.setCurrentIndex(0)
-    win._add_study("sweep")
-    shoot(win, "studies")
+    skipped: list[str] = []
+    if args.mode == "guided":
+        for step in ("template", "materials", "geometry", "settings", "run"):
+            win.guided.go_to(step)
+            shoot(win, f"guided-{step}")
+        if args.statepoint is None:
+            skipped.append("guided-results: no --statepoint given")
+        else:
+            win._load_results(str(args.statepoint))
+            win._set_freshness("saved")       # honest badge: not the current config
+            win.guided.refresh()
+            if win.guided.go_to("results"):
+                if app.platformName() == "offscreen":
+                    # The field maps are VTK, which cannot draw off-screen; show the
+                    # (pyqtgraph) spectrum instead of a "headless" placeholder.
+                    win.guided.pages["results"].select("spectrum")
+                shoot(win, "guided-results")
+            else:
+                failures.append("guided-results: the Results step did not open")
+        win.guided.go_to("template")
+    else:
+        shoot(win, "shell")
+        for index, name in ((1, "convergence"), (3, "spectrum")):
+            win.tabs.setCurrentIndex(index)
+            shoot(win, name)
+        win.tabs.setCurrentIndex(0)
+        win._add_study("sweep")
+        shoot(win, "studies")
 
     from nbeast.gui.data_library import DataLibraryDialog
     from nbeast.gui.decay_dialog import DecayDialog
@@ -90,6 +120,8 @@ def main() -> int:
         attempt(name, lambda cls=cls: cls(win, parent=win))
 
     win.close()
+    for line in skipped:
+        print("SKIPPED", line)
     for line in failures:
         print("FAILED", line)
     print(f"wrote {len(list(args.out.glob('*.png')))} screenshots to {args.out}")

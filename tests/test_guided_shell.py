@@ -1,6 +1,8 @@
 """The guided shell and the Guided / Expert mode switch."""
 
 import os
+import subprocess
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -171,3 +173,14 @@ def test_interim_analyze_opens_the_study_in_expert_mode(win):
     page.open_button.click()
     assert win.mode == "expert" and win._settings_stack.currentWidget() is win.study_pane
 
+
+
+def test_screenshot_script_shoots_each_guided_step(tmp_path):
+    out = tmp_path / "shots"
+    env = {**os.environ, "QT_QPA_PLATFORM": "offscreen"}
+    done = subprocess.run([sys.executable, "scripts/gui_screenshots.py", "--theme", "dark",
+                           "--mode", "guided", "--out", str(out)],
+                          env=env, capture_output=True, text=True)
+    assert done.returncode == 0, done.stdout + done.stderr
+    for step in ("template", "materials", "geometry", "settings", "run"):
+        assert (out / f"guided-{step}.png").stat().st_size > 5_000

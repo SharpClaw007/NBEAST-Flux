@@ -20,7 +20,7 @@ students, deep enough for experts. *(NBEAST is not an acronym.)*
 
 <br />
 
-<img src="docs/screenshots/shell.png" alt="NBEAST main window: a COMSOL-style Model Builder tree, a settings pane with editable geometry, the live geometry preview, and a messages strip" width="100%" />
+<img src="docs/screenshots/shell.png" alt="NBEAST in guided mode: numbered steps across the top, the Geometry step's form on the left, the live geometry preview on the right, and the run bar along the bottom" width="100%" />
 
 </div>
 
@@ -30,12 +30,15 @@ students, deep enough for experts. *(NBEAST is not an acronym.)*
 
 Neutron-transport Monte Carlo is powerful but usually means hand-writing input decks and
 running a CLI. NBEAST puts a real desktop GUI on top of OpenMC, built like commercial
-scientific software (COMSOL/ANSYS): a **Model Builder tree** (Model → Studies → Results) on
-the left, a **settings pane** that follows your selection, and a central viewport. Pick a
-template, edit its parameters, watch the **geometry preview redraw live**, press **Run**, and
-see k-effective converge in real time. Results — spatial flux and fission maps, the energy
-spectrum, and energy-colored neutron tracks — show up in tabbed viewports, and the Report
-Center produces a report plus the exact, reproducible OpenMC input deck.
+scientific software. It opens in a **guided** flow: numbered steps across the top take you
+from Template → Materials → Geometry → Run settings → Run → Results → Analyze, with one
+short form per step beside a large **live preview** that redraws as you edit, and a run bar
+(Run, progress, live k-effective, a results-freshness badge) along the bottom of every view.
+Results — spatial flux and fission maps, the energy spectrum, and energy-colored neutron
+tracks — open on the Results step, and the Report Center produces a report plus the exact,
+reproducible OpenMC input deck. **Expert mode** (one click in the top bar, or View ▸ Mode)
+is the full COMSOL-style **Model Builder** — Model → Studies → Results tree, settings pane,
+tabbed viewports — on the same project; switching never changes the model.
 
 Analyses aren't one-shot dialogs: they're **persistent Studies** saved with the project, so a
 parameter sweep or criticality search survives close/reopen with its results. Edits are
@@ -66,9 +69,11 @@ native arm64 DAGMC/MOAB toolchain that fills a gap upstream packaging doesn't cu
 
 **Workspace & workflow**
 
-- **Model Builder shell** — one COMSOL-style tree (Model → Studies → Results) drives everything;
-  select a node and its editor opens in the settings pane, with a central viewport and a
-  collapsible **Messages** strip (live run log + progress). Native macOS menus and shortcuts
+- **Guided and Expert modes** — the default guided shell walks through seven numbered steps
+  (each shows done / needs-attention state; Results and Analyze unlock when they make sense),
+  and Expert mode is the COMSOL-style Model Builder tree (Model → Studies → Results) with a
+  settings pane and tabbed viewports. Both share the run bar (Run / Stop, progress, live
+  k-eff, freshness badge) and a collapsible **Messages** log (⌘L). Native macOS menus and shortcuts
   (⌘R run, ⌘. stop, ⌘Z/⇧⌘Z undo/redo, ⌘S save, ⌘1–4 viewports).
 - **Live geometry preview** — the model is drawn (material-colored slices with a legend, plus
   honest reflective/∞ boundary notes) **before any run**, and redraws as you edit parameters or
@@ -173,8 +178,8 @@ shielding, and few-group constants all come out physically correct. See
       <sub><b>Live convergence</b> — k-effective per batch plus fission-source entropy, settling in.</sub>
     </td>
     <td width="50%">
-      <img src="docs/screenshots/spectrum.png" alt="Neutron flux energy spectrum per unit lethargy" /><br />
-      <sub><b>Energy spectrum</b> — flux per lethargy vs energy: thermal, slowing-down, fast regions.</sub>
+      <img src="docs/screenshots/guided-results.png" alt="The guided Results step: a list of fields to map beside the neutron flux energy spectrum per unit lethargy" /><br />
+      <sub><b>Results step</b> — pick a field to map; here the flux per lethargy vs energy: thermal, slowing-down, fast regions.</sub>
     </td>
   </tr>
   <tr>

@@ -21,6 +21,18 @@
 > (dark by default, light variant, View ▸ Appearance). The macOS keyboard and menu
 > conventions in principle 5 still stand.
 
+> **Phase 2 (2026-12): the guided shell is the default.** NBEAST now opens in a
+> step-by-step shell — Template → Materials → Geometry → Run settings → Run → Results →
+> Analyze — with one form per step beside a large live preview, Back / Next, and a run
+> bar (Run / Stop, progress, live k-eff, the freshness badge, Messages) under every view.
+> The Model Builder layout described below is **Expert mode**, one click away in the
+> top bar or under View ▸ Mode; switching never changes the model, and the choice is
+> remembered (`NBEAST_UI_MODE=guided|expert` overrides it for one launch). Steps are a
+> guide, not a gate: only Results without a result and Analyze when the model does not
+> build are locked. The **Analyze** step is interim: it lists the project's studies and
+> opens one in Expert mode; the in-pane analysis gallery replaces it in Phase 3. Plan:
+> `docs/superpowers/plans/2026-12-02-ui-redesign-phase2-guided-shell.md`.
+
 ---
 
 
