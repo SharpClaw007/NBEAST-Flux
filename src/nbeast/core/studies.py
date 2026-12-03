@@ -184,18 +184,23 @@ class StudyResult:
     artifacts: dict = field(default_factory=dict)   # name -> path relative to project
     created_utc: str = ""
     warnings: list = field(default_factory=list)
+    # What a full result view needs beyond points + scalars (e.g. the multigroup table,
+    # the poisoning case k-values). Optional: results saved before it load with {}.
+    data: dict = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         return {"ok": self.ok, "summary": self.summary, "scalars": dict(self.scalars),
                 "points": list(self.points), "artifacts": dict(self.artifacts),
-                "created_utc": self.created_utc, "warnings": list(self.warnings)}
+                "created_utc": self.created_utc, "warnings": list(self.warnings),
+                "data": dict(self.data)}
 
     @classmethod
     def from_dict(cls, data: dict) -> "StudyResult":
         return cls(ok=data.get("ok", False), summary=data.get("summary", ""),
                    scalars=dict(data.get("scalars", {})), points=list(data.get("points", [])),
                    artifacts=dict(data.get("artifacts", {})),
-                   created_utc=data.get("created_utc", ""), warnings=list(data.get("warnings", [])))
+                   created_utc=data.get("created_utc", ""), warnings=list(data.get("warnings", [])),
+                   data=dict(data.get("data") or {}))
 
 
 def default_name(kind: str, existing: list[str]) -> str:

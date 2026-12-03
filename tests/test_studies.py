@@ -137,3 +137,11 @@ def test_all_analysis_dialogs_expose_studyresult_signal(qapp, tmp_path):
         assert hasattr(dialog, "studyResult")
         dialog.close()
     win.close()
+
+
+def test_study_result_data_round_trips():
+    from nbeast.core.studies import StudyResult
+
+    r = StudyResult(ok=True, summary="s", data={"table": {"n_groups": 2}})
+    assert StudyResult.from_dict(r.to_dict()).data == {"table": {"n_groups": 2}}
+    assert StudyResult.from_dict({"ok": True}).data == {}
