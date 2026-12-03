@@ -8,10 +8,16 @@ that refreshes the form never pushes a new undo command.
 
 from __future__ import annotations
 
+import math
+
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QDoubleSpinBox, QFormLayout, QLabel, QSpinBox, QWidget
 
 from nbeast.core import specs, units
+
+
+def _decimals(editor) -> int:
+    return 0 if isinstance(editor, QSpinBox) else editor.decimals()
 
 
 class ParameterForm(QWidget):
@@ -46,9 +52,14 @@ class ParameterForm(QWidget):
     def set_value(self, key: str, value: float) -> None:
         editor = self._editors[key]
         shown = value / self._factors[key]
+        shown = int(round(shown)) if isinstance(editor, QSpinBox) else shown
+        # Already showing it: leave the text alone. Rewriting it would reformat what the
+        # user is in the middle of typing ("1" -> "1.000 cm") and reject the next key.
+        if math.isclose(editor.value(), shown, rel_tol=0.0, abs_tol=10.0 ** -(_decimals(editor) + 1)):
+            return
         editor.blockSignals(True)
         try:
-            editor.setValue(int(round(shown)) if isinstance(editor, QSpinBox) else shown)
+            editor.setValue(shown)
         finally:
             editor.blockSignals(False)
 

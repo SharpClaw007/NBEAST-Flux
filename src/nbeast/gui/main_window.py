@@ -831,6 +831,8 @@ class MainWindow(QMainWindow):
         self._statepoint = None
         if self.tabs.currentWidget() in (self.monitor, self.flux_view, self.spectrum_view):
             self.tabs.setCurrentWidget(self.geometry_view)
+        if hasattr(self, "run_bar"):
+            self.run_bar.set_fixed_source(self._is_fixed_source)   # no result: no k-eff
         self.stateChanged.emit()
 
     def _reset_for_new_template(self) -> None:
@@ -1624,7 +1626,8 @@ class MainWindow(QMainWindow):
             missing_materials=missing,
             build_error=self._build_error(),
             freshness=self._freshness,
-            has_result=bool(self._statepoint),
+            # Not while a run is in progress: the statepoint on hand is the previous run's.
+            has_result=bool(self._statepoint) and self._freshness != "running",
         )
 
     def start_run(self) -> None:
@@ -2616,9 +2619,9 @@ class MainWindow(QMainWindow):
         # subprocess running.
         self._persist_state()
         self._save_window_state()
-        self.guided.stop()
         self.controller.stop_and_wait()
         self.excursion_controller.stop_and_wait()
+        self.guided.stop()        # after the workers: a late 'finished' must not restart it
         if getattr(self, "_cad_dialog", None) is not None:
             self._cad_dialog.close()
         super().closeEvent(event)

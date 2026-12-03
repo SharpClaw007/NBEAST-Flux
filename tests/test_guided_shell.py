@@ -184,3 +184,48 @@ def test_screenshot_script_shoots_each_guided_step(tmp_path):
     assert done.returncode == 0, done.stdout + done.stderr
     for step in ("template", "materials", "geometry", "settings", "run"):
         assert (out / f"guided-{step}.png").stat().st_size > 5_000
+
+
+# ---- final review fixes ---------------------------------------------------------
+def test_typing_is_not_rewritten_by_a_refresh(win):
+    """A refresh between keystrokes must leave the text the user is typing alone."""
+    win.guided.go_to("geometry")
+    form = win.guided.pages["geometry"].form
+    p = next(q for q in win.spec.params_in("Geometry") if q.kind != "int")
+    editor = form.editor(p.key)
+    from PySide6.QtTest import QTest
+
+    line = editor.lineEdit()
+    editor.setFocus()
+    editor.selectAll()
+    QTest.keyClicks(editor, "1")               # a real keystroke: commits 1.0 as typed
+    assert win._param_values[win._template][p.key] == pytest.approx(1.0)
+    win.guided.refresh()
+    assert line.text().startswith("1") and "1.000" not in line.text()   # not reformatted
+    QTest.keyClicks(editor, ".5")              # ...so the rest of the number still goes in
+    assert win._param_values[win._template][p.key] == pytest.approx(1.5)
+
+
+def test_results_step_is_locked_while_a_run_is_in_progress(win):
+    win._statepoint = "x/statepoint.h5"
+    win._set_freshness("running")
+    win.guided.refresh()
+    assert not win.step_snapshot().has_result
+    assert win.guided.go_to("results") is False
+
+
+def test_clearing_results_clears_the_keff_readout(win):
+    win.run_bar.set_keff(1.00012, 0.0009)
+    win._clear_results()
+    assert win.run_bar.readout_value.text() == "—"
+
+
+def test_guided_shell_does_not_refresh_in_expert_mode_or_after_close(win):
+    win.set_mode("expert")
+    win.guided._refresh_timer.stop()           # drop anything queued while still guided
+    win.stateChanged.emit()
+    assert not win.guided._refresh_timer.isActive()
+    win.set_mode("guided")
+    win.close()
+    win.stateChanged.emit()
+    assert not win.guided._refresh_timer.isActive()

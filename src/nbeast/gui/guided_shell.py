@@ -134,7 +134,8 @@ class GuidedShell(QWidget):
         self._refresh_timer.setSingleShot(True)
         self._refresh_timer.setInterval(_REFRESH_MS)
         self._refresh_timer.timeout.connect(self.refresh)
-        main.stateChanged.connect(self._refresh_timer.start)
+        self._stopped = False
+        main.stateChanged.connect(self._schedule_refresh)
         main.tabs.currentChanged.connect(self._on_tab_changed)
 
         self._show_page(self._current)
@@ -171,8 +172,17 @@ class GuidedShell(QWidget):
         self._update_nav()
 
     def stop(self) -> None:
-        """Stop the pending refresh (the window is closing)."""
+        """Stop refreshing for good (the window is closing)."""
+        self._stopped = True
         self._refresh_timer.stop()
+
+    def _schedule_refresh(self) -> None:
+        """Debounced refresh, only while this shell is the one on screen: every refresh
+        builds the model to check it, which expert mode has no use for. Switching back
+        to guided refreshes explicitly."""
+        if self._stopped or not self._active():
+            return
+        self._refresh_timer.start()
 
     # ---- internals --------------------------------------------------------------
     def _active(self) -> bool:
