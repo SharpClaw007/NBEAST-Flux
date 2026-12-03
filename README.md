@@ -41,7 +41,9 @@ is the full COMSOL-style **Model Builder** — Model → Studies → Results tre
 tabbed viewports — on the same project; switching never changes the model.
 
 Analyses aren't one-shot dialogs: they're **persistent Studies** saved with the project, so a
-parameter sweep or criticality search survives close/reopen with its results. Edits are
+parameter sweep or criticality search survives close/reopen with its results. The **Analyze**
+step is a gallery of the eight analyses — each says whether it applies to your model and why
+— and a study opens right there, with its settings beside its plot or table. Edits are
 **undoable**, a status badge always tells you whether the on-screen results match the current
 configuration, and every error message is selectable and copyable.
 
@@ -170,6 +172,16 @@ shielding, and few-group constants all come out physically correct. See
     <td width="50%">
       <img src="docs/screenshots/studies.png" alt="A persistent parameter-sweep study selected in the Model Builder tree with its config pane" /><br />
       <sub><b>Persistent Studies</b> — a saved sweep study with its config pane, ready to run or reload.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <img src="docs/screenshots/guided-analyze.png" alt="The guided Analyze step: a gallery of eight analysis cards with their status, under a saved sweep study shown as a chip" /><br />
+      <sub><b>Analyze step</b> — every analysis as a card: ready, saved, needs data, or not for this model (with why).</sub>
+    </td>
+    <td width="50%">
+      <img src="docs/screenshots/guided-analyze-sweep.png" alt="A parameter sweep open in the Analyze step: its settings on the left and k-effective versus lattice pitch on the right" /><br />
+      <sub><b>A study, in-pane</b> — Configure · Run · Result, the sweep's settings beside its k-effective curve.</sub>
     </td>
   </tr>
   <tr>

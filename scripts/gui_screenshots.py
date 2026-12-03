@@ -2,8 +2,8 @@
 
     python scripts/gui_screenshots.py --theme dark --mode guided --out /tmp/shots
 
-``--mode guided`` (the default) shoots ``guided-<step>.png`` for the guided steps, then
-the dialogs. The Results step needs a result: pass ``--statepoint PATH`` (a finished
+``--mode guided`` (the default) shoots ``guided-<step>.png`` for the guided steps (the
+Analyze step as ``guided-analyze`` and ``guided-analyze-sweep``), then the dialogs. The Results step needs a result: pass ``--statepoint PATH`` (a finished
 run of the Pin cell template) to shoot it; without one it is reported as skipped.
 ``--mode expert`` shoots the expert shell, its views and the dialogs.
 
@@ -90,6 +90,39 @@ def main() -> int:
                 shoot(win, "guided-results")
             else:
                 failures.append("guided-results: the Results step did not open")
+        # The Analyze step: the gallery with one saved sweep that has a result, then
+        # that study open. Seeded through the study store, so no transport runs.
+        try:
+            from nbeast.core.studies import StudyResult
+
+            win._add_study("sweep")
+            sid = [c.study_id for c in win.studies.configs() if c.kind == "sweep"][-1]
+            pitch = win.doc.current_params["pitch"]
+            config = win.studies.get(sid)
+            config.params = {"parameter": "pitch", "lo": round(pitch * 0.8, 4),
+                             "hi": round(pitch * 1.2, 4), "points": 5}
+            win.studies.update(config)
+            ks = (1.312, 1.351, 1.384, 1.409, 1.427)
+            points = [(round(pitch * f, 4), k, 0.0009) for f, k in
+                      zip((0.8, 0.9, 1.0, 1.1, 1.2), ks)]
+            win.studies.set_result(sid, StudyResult(
+                ok=True, summary="5 points swept over Pitch", points=points,
+                data={"parameter": "pitch", "mode": "sweep",
+                      "model_signature": win._current_signature()},
+                created_utc="2026-12-03T12:00:00Z"))
+            win._refresh_studies()
+            page = win.guided.pages["analyze"]
+            if not win.guided.go_to("analyze"):
+                raise RuntimeError("the Analyze step did not open")
+            page.close_study()
+            page.refresh()
+            shoot(win, "guided-analyze")
+            if not page.open_study(sid):
+                raise RuntimeError("the sweep study did not open")
+            shoot(win, "guided-analyze-sweep")
+            page.close_study()
+        except Exception as exc:  # noqa: BLE001
+            failures.append(f"guided-analyze: {type(exc).__name__}: {exc}")
         win.guided.go_to("template")
     else:
         shoot(win, "shell")

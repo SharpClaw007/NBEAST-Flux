@@ -29,9 +29,21 @@
 > top bar or under View ▸ Mode; switching never changes the model, and the choice is
 > remembered (`NBEAST_UI_MODE=guided|expert` overrides it for one launch). Steps are a
 > guide, not a gate: only Results without a result and Analyze when the model does not
-> build are locked. The **Analyze** step is interim: it lists the project's studies and
-> opens one in Expert mode; the in-pane analysis gallery replaces it in Phase 3. Plan:
+> build are locked. Plan:
 > `docs/superpowers/plans/2026-12-02-ui-redesign-phase2-guided-shell.md`.
+
+> **Phase 3 (2026-12): the Analyze step is a gallery, and studies run in-pane.** The
+> Analyze step shows the eight analyses as cards (ready, saved, needs data, needs the
+> add-on, or not for this model with a one-sentence reason) under the project's saved
+> studies as chips. Opening one shows it as a study — breadcrumb, Configure · Run ·
+> Result, the analysis's own form on the left and its plot or table on the right with
+> Plot / Table and Export — and a study saves its settings and reopens with its full
+> result (older mgxs / poisoning results show their summary and ask for a re-run). One
+> computation runs at a time: while the baseline run or any study runs, every Run control
+> is off, model editing is locked in both shells, and Stop in the run bar stops whatever
+> is running; ⌘R runs the open study. Expert mode still opens the analysis dialogs (now
+> thin wrappers around the same panels) until Phase 4 moves the panels into its settings
+> pane. Plan: `docs/superpowers/plans/2026-12-03-ui-redesign-phase3-analyze.md`.
 
 ---
 
