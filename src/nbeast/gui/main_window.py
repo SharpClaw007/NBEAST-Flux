@@ -13,7 +13,7 @@ import os
 import tempfile
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
     QApplication,
@@ -39,7 +39,7 @@ from PySide6.QtWidgets import (
 from nbeast.core import cad, materials, specs, tallies
 from nbeast.core.project import Project
 
-from . import theme
+from . import steps, theme
 from .monitor import ConvergenceMonitor
 from .run_controller import RunController
 from .spectrum import SpectrumView
@@ -80,6 +80,9 @@ def _inactive_for(batches: int) -> int:
 
 
 class MainWindow(QMainWindow):
+    # Anything a guided step's state depends on may have changed (see step_snapshot).
+    stateChanged = Signal()
+
     def __init__(self, run_root: str | Path | None = None,
                  project_dir: str | Path | None = None, parent=None):
         super().__init__(parent)
@@ -573,6 +576,7 @@ class MainWindow(QMainWindow):
     def _set_freshness(self, state: str) -> None:
         self._freshness = state
         if not hasattr(self, "_fresh_badge"):
+            self.stateChanged.emit()
             return
         label, role = self._FRESHNESS[state]
         self._fresh_badge.setText(f"●  {label}")
@@ -585,6 +589,7 @@ class MainWindow(QMainWindow):
                      "date. Press Run to update.",
             "saved": "Showing a saved run's results, not the current configuration.",
         }[state])
+        self.stateChanged.emit()
 
     def _current_signature(self) -> str:
         """A stable fingerprint of everything that would change the result, so we can
@@ -614,6 +619,7 @@ class MainWindow(QMainWindow):
         self._statepoint = None
         if self.tabs.currentWidget() in (self.monitor, self.flux_view, self.spectrum_view):
             self.tabs.setCurrentWidget(self.geometry_view)
+        self.stateChanged.emit()
 
     def _reset_for_new_template(self) -> None:
         """Template switch: clear stale visuals + the message console, back to 'not
@@ -798,6 +804,7 @@ class MainWindow(QMainWindow):
         self._update_analysis_availability()
         if self._is_cad:
             self.model_tree.set_model_groups(self._cad_tree_groups())
+            self.stateChanged.emit()
             return
         spec = self.spec
 
@@ -817,6 +824,7 @@ class MainWindow(QMainWindow):
 
         self.model_tree.set_model_groups(
             [materials_item, geometry, self._settings_tree_item()])
+        self.stateChanged.emit()
 
     def _cad_tree_groups(self) -> list[QTreeWidgetItem]:
         from nbeast.core import cad
@@ -1368,6 +1376,42 @@ class MainWindow(QMainWindow):
                 out.append((role, mspec))
         return out
 
+    # ---- guided step state ----------------------------------------------------
+    def _build_error(self) -> str | None:
+        """Why the current model does not build, or ``None`` when it does. For CAD,
+        the model is defined by the imported file. Cached on the config signature."""
+        if self._is_cad:
+            return None if self._cad.get("step") else "Import a CAD file to define the geometry."
+        signature = self._current_signature()
+        cached = getattr(self, "_build_error_cache", None)
+        if cached is not None and cached[0] == signature:
+            return cached[1]
+        try:
+            self._build_model()
+            error = None
+        except Exception as exc:  # noqa: BLE001 — any build failure is the user's to fix
+            error = str(exc) or type(exc).__name__
+        self._build_error_cache = (signature, error)
+        return error
+
+    def step_snapshot(self) -> steps.Snapshot:
+        """What the guided steps' states are derived from (see ``steps.derive_states``)."""
+        if self._is_cad:
+            cad_imported = bool(self._cad.get("step"))
+            missing: tuple[str, ...] = ()
+        else:
+            cad_imported = False
+            missing = tuple((m.label if m else r.label)
+                            for r, m in self._unavailable_materials())
+        return steps.Snapshot(
+            is_cad=self._is_cad,
+            cad_imported=cad_imported,
+            missing_materials=missing,
+            build_error=self._build_error(),
+            freshness=self._freshness,
+            has_result=bool(self._statepoint),
+        )
+
     def start_run(self) -> None:
         if self.controller.running:
             return
@@ -1555,6 +1599,7 @@ class MainWindow(QMainWindow):
             self._select_result("flux")
             self._current_score = "flux"
             self._show_field("flux", switch_tab=False)
+        self.stateChanged.emit()
 
     def _surface_diagnostics(self) -> None:
         """Fold the trust check into the status bar — concise, non-blocking."""
@@ -2186,6 +2231,7 @@ class MainWindow(QMainWindow):
                 self.flux_view.show_field_array(
                     res["flux_map"], (b[0], b[1]), (b[2], b[3]), title="CAD flux map"
                 )
+        self.stateChanged.emit()
 
     def _open_cad_setup(self) -> None:
         from .cad_setup import CadSetupDialog
@@ -2205,6 +2251,7 @@ class MainWindow(QMainWindow):
         if getattr(self, "_template", None):
             self._render_materials_editors()
         self.statusBar().showMessage(f"Active cross-section library: {path}")
+        self.stateChanged.emit()
 
     def _on_export(self) -> None:
         directory = QFileDialog.getExistingDirectory(self, "Export report to folder…")
