@@ -1,0 +1,288 @@
+"""The guided Analyze step: a gallery of the analyses, each opening in-pane.
+
+``AnalyzeGallery`` shows one card per analysis kind (state from
+``analysis_state.card_states``) and the project's saved studies as chips.
+"""
+
+from __future__ import annotations
+
+from PySide6.QtCore import QPoint, QRect, QSize, Qt, Signal
+from PySide6.QtWidgets import (
+    QFrame,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QLayout,
+    QPushButton,
+    QScrollArea,
+    QSizePolicy,
+    QVBoxLayout,
+    QWidget,
+)
+
+from . import theme
+from .analysis_state import ANALYSIS_KINDS, CardState, card_states, none_apply
+
+INSTALL_TITLE = "Activation add-on"
+INSTALL_TEXT = ("Activation and decay heat need the optional radioactivedecay package.\n\n"
+                "Install it into NBEAST's environment:\n\n"
+                "    pip install radioactivedecay\n\n"
+                "then restart NBEAST.")
+_DATA_CATEGORY = {"depletion": "Depletion", "poisoning": "Poisons"}
+_COLUMNS = 4
+
+
+class FlowLayout(QLayout):
+    """Lays its items out left to right, wrapping onto new lines (for the chips)."""
+
+    def __init__(self, parent=None, spacing: int = 6):
+        super().__init__(parent)
+        self._items = []
+        self._spacing = spacing
+        self.setContentsMargins(0, 0, 0, 0)
+
+    def addItem(self, item) -> None:  # noqa: N802 — Qt API
+        self._items.append(item)
+
+    def count(self) -> int:
+        return len(self._items)
+
+    def itemAt(self, index):  # noqa: N802
+        return self._items[index] if 0 <= index < len(self._items) else None
+
+    def takeAt(self, index):  # noqa: N802
+        return self._items.pop(index) if 0 <= index < len(self._items) else None
+
+    def expandingDirections(self):  # noqa: N802
+        return Qt.Orientations(0)
+
+    def hasHeightForWidth(self) -> bool:  # noqa: N802
+        return True
+
+    def heightForWidth(self, width: int) -> int:  # noqa: N802
+        return self._layout(QRect(0, 0, width, 0), dry=True)
+
+    def setGeometry(self, rect) -> None:  # noqa: N802
+        super().setGeometry(rect)
+        self._layout(rect, dry=False)
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return self.minimumSize()
+
+    def minimumSize(self) -> QSize:  # noqa: N802
+        size = QSize()
+        for item in self._items:
+            size = size.expandedTo(item.minimumSize())
+        return size
+
+    def _layout(self, rect, dry: bool) -> int:
+        x, y, line = rect.x(), rect.y(), 0
+        for item in self._items:
+            hint = item.sizeHint()
+            if x + hint.width() > rect.right() and line > 0:
+                x = rect.x()
+                y += line + self._spacing
+                line = 0
+            if not dry:
+                item.setGeometry(QRect(QPoint(x, y), hint))
+            x += hint.width() + self._spacing
+            line = max(line, hint.height())
+        return y + line - rect.y()
+
+
+class AnalysisCard(QFrame):
+    """One analysis: icon, name, the question it answers, its state and one action."""
+
+    actionRequested = Signal(str, str)      # kind, action
+
+    def __init__(self, kind: str, parent=None):
+        super().__init__(parent)
+        self.kind = kind
+        self._state: CardState | None = None
+        self.setAttribute(Qt.WA_StyledBackground, True)
+        theme.set_role(self, "card")
+        theme.set_prop(self, "state", "")
+        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(14, 12, 14, 12)
+        layout.setSpacing(6)
+
+        self.icon_label = QLabel()
+        self.title = QLabel()
+        theme.set_role(self.title, "card-title")
+        self.title.setWordWrap(True)
+        self.question = QLabel()
+        self.question.setWordWrap(True)
+        theme.set_role(self.question, "muted")
+        self.status = QLabel()
+        theme.set_role(self.status, "card-status")
+        self.reason = QLabel()
+        self.reason.setWordWrap(True)
+        theme.set_role(self.reason, "small")
+        self.reason.hide()
+        self.action_button = QPushButton()
+        self.action_button.setCursor(Qt.PointingHandCursor)
+        self.action_button.clicked.connect(self._on_action)
+
+        layout.addWidget(self.icon_label)
+        layout.addWidget(self.title)
+        layout.addWidget(self.question, 1)
+        layout.addWidget(self.reason)
+        footer = QHBoxLayout()
+        footer.setContentsMargins(0, 0, 0, 0)
+        footer.addWidget(self.status, 1)
+        footer.addWidget(self.action_button)
+        layout.addLayout(footer)
+        theme.on_change(self, lambda card: card._paint_icon())
+
+    def _paint_icon(self) -> None:
+        if self._state is None:
+            return
+        key = "muted" if self._state.status == "not_applicable" else "accent"
+        self.icon_label.setPixmap(theme.icon(self._state.icon, key, 24).pixmap(24, 24))
+
+    def set_state(self, state: CardState) -> None:
+        changed_icon = self._state is None or (self._state.icon, self._state.status) != (
+            state.icon, state.status)
+        self._state = state
+        self.title.setText(state.label)
+        self.question.setText(state.question)
+        self.status.setText(state.status_text)
+        self.reason.setText(state.reason)
+        if state.action != "why":
+            self.reason.hide()
+        self.action_button.setText(state.action_text)
+        self.action_button.setToolTip(state.reason)
+        prop = {"not_applicable": "dimmed", "needs_data": "attention",
+                "needs_addon": "attention"}.get(state.status, "")
+        if self.property("state") != prop:
+            theme.set_prop(self, "state", prop)
+            for label in self.findChildren(QLabel):
+                theme.set_prop(label, "role", label.property("role"))   # re-polish children
+        if changed_icon:
+            self._paint_icon()
+
+    def _on_action(self) -> None:
+        if self._state is None:
+            return
+        if self._state.action == "why":
+            self.reason.setVisible(self.reason.isHidden())
+        self.actionRequested.emit(self.kind, self._state.action)
+
+
+class AnalyzeGallery(QWidget):
+    """Every analysis as a card, with the project's saved studies above as chips."""
+
+    studyRequested = Signal(str)        # study id
+    newStudyRequested = Signal(str)     # kind
+
+    def __init__(self, main, parent=None):
+        super().__init__(parent)
+        self.main = main
+        self._chip_key: tuple = ()
+        self.chips: list[QPushButton] = []
+
+        content = QWidget()
+        layout = QVBoxLayout(content)
+        layout.setContentsMargins(24, 18, 24, 18)
+        layout.setSpacing(10)
+        self.heading = QLabel("What else do you want to know?")
+        theme.set_role(self.heading, "heading")
+        self.subheading = QLabel("Each analysis is saved in the project with its results.")
+        theme.set_role(self.subheading, "muted")
+        self.banner = QLabel()
+        self.banner.setWordWrap(True)
+        theme.set_role(self.banner, "banner-warning")
+        self.banner.hide()
+        layout.addWidget(self.heading)
+        layout.addWidget(self.subheading)
+        layout.addWidget(self.banner)
+
+        self.studies_label = QLabel("Your studies")
+        theme.set_role(self.studies_label, "card-title")
+        self._chip_row = QWidget()
+        self._chip_layout = FlowLayout(self._chip_row)
+        layout.addSpacing(4)
+        layout.addWidget(self.studies_label)
+        layout.addWidget(self._chip_row)
+        self.studies_label.hide()
+        self._chip_row.hide()
+        layout.addSpacing(6)
+
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(12)
+        grid.setVerticalSpacing(12)
+        self.cards: dict[str, AnalysisCard] = {}
+        for i, kind in enumerate(ANALYSIS_KINDS):
+            card = AnalysisCard(kind)
+            card.actionRequested.connect(self._on_card_action)
+            self.cards[kind] = card
+            grid.addWidget(card, i // _COLUMNS, i % _COLUMNS)
+        for column in range(_COLUMNS):
+            grid.setColumnStretch(column, 1)
+        layout.addLayout(grid)
+        layout.addStretch(1)
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.setWidget(content)
+        theme.set_role(scroll, "plain")
+        scroll.viewport().setAutoFillBackground(False)
+        content.setAutoFillBackground(False)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.addWidget(scroll)
+
+    # ---- public --------------------------------------------------------------------
+    def refresh(self) -> None:
+        """Update the cards in place; rebuild the chips only when they changed."""
+        ctx = self.main.analysis_context()
+        for kind, state in card_states(ctx).items():
+            self.cards[kind].set_state(state)
+        sentence = none_apply(ctx)
+        self.banner.setText(sentence or "")
+        self.banner.setVisible(bool(sentence))
+        self._refresh_chips()
+
+    # ---- internals -----------------------------------------------------------------
+    def _chip_entries(self) -> list[tuple[str, str]]:
+        entries = []
+        for config in self.main.studies.configs():
+            if config.kind == "keff":
+                continue
+            result = self.main.studies.get_result(config.study_id)
+            summary = result.summary if result is not None and result.summary else "not run yet"
+            entries.append((config.study_id, f"{config.name} · {summary}"))
+        return entries
+
+    def _refresh_chips(self) -> None:
+        entries = self._chip_entries()
+        key = tuple(entries)
+        if key != self._chip_key:
+            self._chip_key = key
+            for chip in self.chips:
+                self._chip_layout.removeWidget(chip)
+                chip.deleteLater()
+            self.chips = []
+            for study_id, text in entries:
+                chip = QPushButton(text)
+                chip.setCursor(Qt.PointingHandCursor)
+                theme.set_role(chip, "chip")
+                chip.clicked.connect(lambda _c=False, sid=study_id: self.studyRequested.emit(sid))
+                self._chip_layout.addWidget(chip)
+                self.chips.append(chip)
+        has = bool(entries)
+        self.studies_label.setVisible(has)
+        self._chip_row.setVisible(has)
+
+    def _on_card_action(self, kind: str, action: str) -> None:
+        if action in ("setup", "new"):
+            self.newStudyRequested.emit(kind)
+        elif action == "download":
+            self.main._open_data_library(focus_category=_DATA_CATEGORY.get(kind))
+            self.refresh()
+        elif action == "install":
+            self.main._warn_selectable(INSTALL_TITLE, INSTALL_TEXT)
+        # "why" is handled by the card itself (it toggles its reason)

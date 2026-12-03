@@ -278,6 +278,19 @@ QLabel[role="banner-warning"] { color: $warning; background: $warning_bg;
     border: 1px solid $warning; border-radius: 6px; padding: 6px 8px; }
 QFrame[role="card"], QLabel[role="card"] { background: $panel; border: 1px solid $line;
                                            border-radius: 8px; }
+QFrame[role="card"]:hover { border-color: $accent; }
+QLabel[role="card-title"] { font-weight: 600; }
+QLabel[role="card-status"] { color: $muted; font-size: 11px; }
+QFrame[role="card"][state="dimmed"] QLabel { color: $muted; }
+QFrame[role="card"][state="dimmed"]:hover { border-color: $line; }
+QFrame[role="card"][state="attention"] QLabel[role="card-status"] { color: $warning; }
+QPushButton[role="chip"] { background: $field; border: 1px solid $line; border-radius: 12px;
+                           padding: 3px 10px; }
+QPushButton[role="chip"]:hover { border-color: $accent; }
+QLabel[role="crumb"] { color: $muted; font-weight: 600; }
+QLabel[role="substep"] { color: $muted; padding: 2px 6px; }
+QLabel[role="substep"][current="true"] { color: $accent; font-weight: 600;
+                                         border-bottom: 2px solid $accent; }
 """
 
 
